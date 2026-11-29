@@ -61,7 +61,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.args and context.args[0] == "app":   # link "Apri" dal gruppo
         await app_tornei.invia_bottone_app(update, context)
         return
-    if context.args and context.args[0] == avvisi_privati.START_CHIAMATE:   # «🔔 Attiva le chiamate»
+    if context.args and context.args[0] == avvisi_privati.START_CHIAMATE:   # «🔔 Avvisami quando gioco»
         await update.message.reply_text(app_tornei.testo_chiamate_attive(update.effective_user.id))
         return
     mostra_admin = is_admin(update.effective_user.id) and update.effective_chat.type == "private"

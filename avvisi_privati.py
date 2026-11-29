@@ -2,7 +2,7 @@
 
 Telegram non dice se un utente ha avviato il bot: qui teniamo una tabella
 `utenti_privato` (user_id -> raggiungibile sì/no) aggiornata da:
-  - /start in privato (anche /start chiamate dal bottone «🔔 Attiva le chiamate»
+  - /start in privato (anche /start chiamate dal bottone «🔔 Avvisami quando gioco»
     sotto la lista squadre e la locandina, e dopo /sonoio nel gruppo);
   - permesso dato nella Mini App (popup requestWriteAccess all'iscrizione);
   - ogni messaggio privato riuscito (sì) o rifiutato da Telegram (no).

@@ -84,7 +84,7 @@ async def h_stato(req):
     bot = req.app.get("bot")
     stato["privato"] = await avvisi_privati.raggiungibile(bot, conn, uid)
     try:
-        stato["bot"] = bot.username if bot is not None else None   # per il link «Attiva le chiamate»
+        stato["bot"] = bot.username if bot is not None else None   # per il link «Avvisami quando gioco»
     except Exception:
         stato["bot"] = None
     return web.json_response(stato, headers={"Cache-Control": "no-store"})
@@ -115,7 +115,7 @@ async def h_azione(req):
     az = d.get("azione")
     if az == "privato":   # permesso dato nel popup della Mini App (requestWriteAccess)
         avvisi_privati.segna(conn, uid, True)
-        return _json(True, "🔔 Chiamate attive: ti scrivo in privato quando tocca alla tua coppia.")
+        return _json(True, "🔔 Fatto: ti scrivo in privato quando tocca alla tua coppia e su quale biliardino.")
     if az == "iscrivi":
         coppia = nome_coppia(conn, d.get("g1", ""), d.get("g2", ""))
         if not coppia:

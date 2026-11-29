@@ -1038,7 +1038,7 @@ async def riepilogo_avvisabili(bot, conn) -> str:
             ok.append(c)
             continue
         if accessi[c]:
-            ko.append(f"• {c}: collegato ma non ha mai avviato il bot in privato (🔔 Attiva le chiamate sotto la lista, o Avvia)")
+            ko.append(f"• {c}: collegato ma non ha mai avviato il bot in privato (🔔 Avvisami quando gioco sotto la lista, o Avvia)")
             continue
         senza = []
         for g in statistiche.dividi_coppia(c) or [c]:
@@ -1327,10 +1327,10 @@ async def cmd_sonoio(update: Update, context: ContextTypes.DEFAULT_TYPE):
         avvisi_privati.segna(conn, uid, True)   # ci sta scrivendo: le chiamate arrivano
     elif ok and not await avvisi_privati.raggiungibile(context.bot, conn, uid):
         # nel gruppo: consenso a scrivergli in privato, così a inizio torneo non deve premere Avvia
-        await _rispondi(update, context, msg + "\n\n🔔 Premi «Attiva le chiamate» e poi Avvia: "
-                        "ti scrivo io quando tocca alla tua coppia.",
+        await _rispondi(update, context, msg + "\n\n🔔 Premi «Avvisami quando gioco» e poi Avvia: "
+                        "ti scrivo io quando tocca alla tua coppia e su quale biliardino.",
                         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
-                            "🔔 Attiva le chiamate", url=avvisi_privati.link_chiamate(context.bot.username))]]),
+                            "🔔 Avvisami quando gioco", url=avvisi_privati.link_chiamate(context.bot.username))]]),
                         secondi=120)
         return
     await _rispondi(update, context, msg)
@@ -1342,11 +1342,11 @@ async def _accesso_scrittura(update: Update):
 
 
 def testo_chiamate_attive(uid: int) -> str:
-    """Risposta a /start chiamate (bottone «🔔 Attiva le chiamate»)."""
+    """Risposta a /start chiamate (bottone «🔔 Avvisami quando gioco»)."""
     row = _conn().execute(
         "SELECT g.nome FROM giocatori_telegram t JOIN giocatori g ON g.id = t.giocatore_id WHERE t.user_id = ?",
         (uid,)).fetchone()
-    testo = "🔔 Chiamate attive: durante il torneo ti scrivo qui quando tocca alla tua coppia e su quale biliardino."
+    testo = "🔔 Fatto: durante il torneo ti scrivo qui quando tocca alla tua coppia e su quale biliardino."
     if row:
         return testo + f"\nSei collegato come «{row[0]}»."
     return testo + ("\n\nSe la coppia l'ha iscritta un altro, collegati al tuo nome: scrivi qui "
