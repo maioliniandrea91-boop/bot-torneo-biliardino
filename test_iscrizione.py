@@ -43,20 +43,27 @@ async def main():
         r = await cli.post("/api/iscrizione", json=d, headers={"X-Init-Data": init_data(uid)})
         return await r.json()
 
-    async def stato(uid=UTENTE):
-        r = await cli.get("/api/iscrizione", headers={"X-Init-Data": init_data(uid)})
+    async def stato(uid=UTENTE, q=""):
+        r = await cli.get("/api/iscrizione" + q, headers={"X-Init-Data": init_data(uid)})
         assert r.status == 200
         return await r.json()
 
     assert (await cli.get("/api/iscrizione")).status == 401
     s = await stato()
     assert not s["admin"] and s["gruppo"] and s["torneo"]["aperte"] and s["squadre"] == []
+    # medagliere dei tornei nella scheda Iscrizione (prima in Sfide)
+    assert s["medagliere"]["anno"] == ST._oggi().year and s["medagliere"]["righe"] == []
+    assert (await stato(q="?med=sempre"))["medagliere"]["anno"] is None
+    # chiamate in privato: all'inizio non raggiungibile, poi permesso dato nel popup della Mini App
+    assert s["privato"] is False and s["bot"] == "BotProva"
+    assert (await az(azione="privato"))["ok"] and (await stato())["privato"] is True
 
     # iscrizione: nome ufficiale dall'anagrafica, lista nel gruppo col bottone
     r = await az(azione="iscrivi", g1="luca", g2="Matteo")
     assert r["ok"] and r["testo"] == "✅ Iscritta: Luca-Matteo", r
     assert bot.inviati[-1][1] == GRUPPO and "Luca-Matteo" in bot.inviati[-1][2] and "Dalla app — U50" in bot.inviati[-1][2]
     assert bot.tasti[-1].inline_keyboard[0][0].url == URL
+    assert bot.tasti[-1].inline_keyboard[1][0].url == "https://t.me/BotProva?start=chiamate"
     prima = bot.n
 
     # utente normale: una coppia a testa (messaggio senza /ritira)
@@ -128,6 +135,17 @@ async def main():
     assert not e.ok and "Paolo è già iscritto in Paolo-Gianni" in e.testo, e
     assert L.rinomina_coppia(conn, "Luca-Matteo", "Luca-Mattia").ok   # cambia solo un nome
     assert L.rinomina_coppia(conn, "Luca-Mattia", "Mattia-Luca").ok    # stessi giocatori, ordine diverso
+
+    # pannello admin: 🔔/🔕 per giocatore (Mattia-Luca iscritta dall'admin: lui non riceve le chiamate)
+    A.collega(conn, ALTRO, "Mattia")   # collegato ma mai avviato il bot
+    r = await (await cli.get("/api/pannello", headers={"X-Init-Data": init_data(ADMIN)})).json()
+    ch = r["chiamate"]["Mattia-Luca"]
+    assert ch["iscritto_da"] is False and ["Mattia", "no"] in ch["giocatori"] and ["Luca", "nessuno"] in ch["giocatori"], ch
+    import avvisi_privati as AP   # chi ha iscritto (non admin) e può ricevere: la coppia è coperta
+    AP.segna(conn, ADMIN, True)
+    cop = await AP.copertura(bot, conn, s["torneo"]["id"], lambda u: False)
+    assert cop["Mattia-Luca"]["iscritto_da"] is True, cop
+    assert "«Mattia»" in A.testo_chiamate_attive(ALTRO) and "/sonoio" in A.testo_chiamate_attive(UTENTE)
 
     await cli.close()
     print("test_iscrizione: tutto OK")

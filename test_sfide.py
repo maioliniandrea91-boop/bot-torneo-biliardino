@@ -223,8 +223,7 @@ async def main():
     s = await stato(q="?pagina=2")
     assert s["ultime"]["pagina"] == 2 and s["ultime"]["pagine"] == 2 and len(s["ultime"]["sfide"]) == 8
     assert ST._oggi().year in s["anni"]
-    s = await stato(q="?med=sempre")
-    assert s["medagliere"]["anno"] is None and s["medagliere"]["righe"] == []
+    assert "medagliere" not in s   # spostato nella scheda Iscrizione (test_iscrizione)
 
     # ---- classifica del lunedì: nel gruppo, con bottone, la vecchia sparisce
     vecchia = bot.n

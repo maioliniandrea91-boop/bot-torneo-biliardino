@@ -56,8 +56,10 @@ from telegram import (
     Update,
     WebAppInfo,
 )
-from telegram.ext import CommandHandler, ContextTypes
+from telegram.error import Forbidden
+from telegram.ext import CommandHandler, ContextTypes, MessageHandler, filters
 
+import avvisi_privati
 import motore_torneo as M
 import statistiche
 
@@ -940,12 +942,15 @@ async def h_azione(req):
                 try:
                     msg = await bot.send_message(chat_id=user_id, text=testo, reply_markup=_bottone_app())
                     ok = True
+                    avvisi_privati.segna(conn, user_id, True)
                     if meta.get("pid"):   # da cancellare quando la partita è chiusa
                         conn.execute("INSERT INTO app_messaggi VALUES (?, ?, ?, ?, ?, ?)",
                                      (tid, meta["pid"], meta["tipo"], user_id, msg.message_id,
                                       datetime.now().isoformat()))
+                except Forbidden:
+                    avvisi_privati.segna(conn, user_id, False)   # non ha mai avviato il bot in privato
                 except Exception:
-                    pass  # utente che non ha mai avviato il bot in privato
+                    pass
             if meta.get("chiamata"):
                 avvisata[meta["chiamata"]] = avvisata.get(meta["chiamata"], False) or ok
         conn.commit()
@@ -1006,9 +1011,11 @@ async def _raggiungibile(bot, user_id: int) -> bool:
     invisibile ("sta scrivendo..." per pochi secondi nella sua chat col bot)."""
     try:
         await bot.send_chat_action(chat_id=user_id, action="typing")
-        return True
+        ok = True
     except Exception:
-        return False
+        ok = False
+    avvisi_privati.segna(_conn(), user_id, ok)
+    return ok
 
 
 async def riepilogo_avvisabili(bot, conn) -> str:
@@ -1031,7 +1038,7 @@ async def riepilogo_avvisabili(bot, conn) -> str:
             ok.append(c)
             continue
         if accessi[c]:
-            ko.append(f"• {c}: collegato ma non ha mai avviato il bot in privato (deve premere Avvia)")
+            ko.append(f"• {c}: collegato ma non ha mai avviato il bot in privato (🔔 Attiva le chiamate sotto la lista, o Avvia)")
             continue
         senza = []
         for g in statistiche.dividi_coppia(c) or [c]:
@@ -1315,8 +1322,35 @@ async def cmd_sonoio(update: Update, context: ContextTypes.DEFAULT_TYPE):
         stato = f"Sei collegato come «{row[0]}»." if row else "Non sei ancora collegato a nessun giocatore."
         await _rispondi(update, context, f"{stato}\nUso: /sonoio TuoNome (come nelle iscrizioni, es. /sonoio Luca)")
         return
-    _, msg = collega(conn, uid, nome)
+    ok, msg = collega(conn, uid, nome)
+    if update.effective_chat.type == "private":
+        avvisi_privati.segna(conn, uid, True)   # ci sta scrivendo: le chiamate arrivano
+    elif ok and not await avvisi_privati.raggiungibile(context.bot, conn, uid):
+        # nel gruppo: consenso a scrivergli in privato, così a inizio torneo non deve premere Avvia
+        await _rispondi(update, context, msg + "\n\n🔔 Premi «Attiva le chiamate» e poi Avvia: "
+                        "ti scrivo io quando tocca alla tua coppia.",
+                        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                            "🔔 Attiva le chiamate", url=avvisi_privati.link_chiamate(context.bot.username))]]),
+                        secondi=120)
+        return
     await _rispondi(update, context, msg)
+
+
+async def _accesso_scrittura(update: Update):
+    if update.effective_user:
+        avvisi_privati.segna(_conn(), update.effective_user.id, True)
+
+
+def testo_chiamate_attive(uid: int) -> str:
+    """Risposta a /start chiamate (bottone «🔔 Attiva le chiamate»)."""
+    row = _conn().execute(
+        "SELECT g.nome FROM giocatori_telegram t JOIN giocatori g ON g.id = t.giocatore_id WHERE t.user_id = ?",
+        (uid,)).fetchone()
+    testo = "🔔 Chiamate attive: durante il torneo ti scrivo qui quando tocca alla tua coppia e su quale biliardino."
+    if row:
+        return testo + f"\nSei collegato come «{row[0]}»."
+    return testo + ("\n\nSe la coppia l'ha iscritta un altro, collegati al tuo nome: scrivi qui "
+                    "/sonoio TuoNome (come nelle iscrizioni, es. /sonoio Luca).")
 
 
 async def cmd_scollega(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1354,6 +1388,9 @@ def registra(app, db_connect, is_admin, rispondi, cancella_comando, token, admin
     app.add_handler(CommandHandler("tv", cmd_tv))
     app.add_handler(CommandHandler("tabellone", cmd_tabellone))
     app.add_handler(CommandHandler("sonoio", cmd_sonoio))
+    # permesso dato dalla Mini App (popup «consenti al bot di scriverti»): Telegram lo segnala con un messaggio di servizio
+    app.add_handler(MessageHandler(filters.StatusUpdate.WRITE_ACCESS_ALLOWED,
+                                   lambda u, c: _accesso_scrittura(u)))
     app.add_handler(CommandHandler("scollega", cmd_scollega))
     app.add_handler(CommandHandler("avvisabili", cmd_avvisabili))
     app.add_handler(CommandHandler("provatorneo", cmd_provatorneo))

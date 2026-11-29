@@ -5,8 +5,8 @@ sola logica, due ingressi). Qui solo: lettura della richiesta, scelta dei nomi
 nuovi (giocatore nuovo o soprannome di uno esistente) ed effetti su Telegram.
 
 API (autenticazione Telegram come il resto della Mini App):
-  GET  /api/sfide?pagina=N&anno=A&med=A|sempre   elenco giocatori, ultime sfide,
-                                                  classifica Elo, medagliere
+  GET  /api/sfide?pagina=N&anno=A   elenco giocatori, ultime sfide, classifica Elo
+                                    (il medagliere sta nella scheda Iscrizione)
   POST /api/sfide  {"azione": "salva", "a": [g1, g2], "b": [g3, g4], "va": 5, "vb": 2,
                     "data": "AAAA-MM-GG" (facoltativa),
                     "scelte": {"gio": "nuovo" | id_giocatore}}  (solo per i nomi nuovi)
@@ -56,8 +56,6 @@ def stato_sfide(conn, uid: int, pagina: int = 1, anno: int | None = None, med: s
                 cerca: str = "") -> dict:
     oggi = ST._oggi()
     anno = anno or oggi.year
-    anno_med = None if med == "sempre" else (int(med) if med.isdigit() else oggi.year)
-    righe_med, contati, _ = ST.calcola_medagliere(conn, anno_med)
     return {
         "giocatori": ST.giocatori_per_uso(conn),
         "ultime": ST.pagina_sfide(conn, pagina, giocatore=cerca),
@@ -67,8 +65,6 @@ def stato_sfide(conn, uid: int, pagina: int = 1, anno: int | None = None, med: s
         "classifica": {"anno": anno, "righe": [
             {"nome": r["nome"], "elo": round(r["elo"]), "g": r["g"], "v": r["v"], "perc": round(r["perc"])}
             for r in ST.calcola_classifica(conn, anno)]},
-        "medagliere": {"anno": anno_med, "contati": contati,
-                       "righe": [{"nome": n, "m": m} for n, m in righe_med]},
         "anni": ST.anni_con_dati(conn),
         "oggi": oggi.isoformat(),
         "uid": uid,

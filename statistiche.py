@@ -636,8 +636,10 @@ def bottone_iscrizione(bot):
         nome = None
     if not nome:
         return None
+    # seconda riga: /start chiamate in privato → le chiamate del torneo arrivano senza «Avvia» all'ultimo
     return InlineKeyboardMarkup([[InlineKeyboardButton(
-        "📝 Iscriviti / ritirati", url=f"https://t.me/{nome}/{APP_SFIDE}?startapp=iscrizione")]])
+        "📝 Iscriviti / ritirati", url=f"https://t.me/{nome}/{APP_SFIDE}?startapp=iscrizione")],
+        [InlineKeyboardButton("🔔 Attiva le chiamate", url=f"https://t.me/{nome}?start=chiamate")]])
 
 
 async def _sostituisci(bot, conn, chat_id: int, chiave: str, testo: str):

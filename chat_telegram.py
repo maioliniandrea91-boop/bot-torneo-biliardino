@@ -32,15 +32,17 @@ async def _elimina_job(context: ContextTypes.DEFAULT_TYPE):
         pass
 
 
-async def rispondi(update: Update, context: ContextTypes.DEFAULT_TYPE, testo: str):
+async def rispondi(update: Update, context: ContextTypes.DEFAULT_TYPE, testo: str,
+                   reply_markup=None, secondi: int = SECONDI_MSG_TEMPORANEI):
     """Risposta breve (errori, avvisi): in privato resta, nel gruppo sparisce
-    da sola dopo SECONDI_MSG_TEMPORANEI insieme al comando dell'utente."""
+    da sola dopo `secondi` insieme al comando dell'utente."""
     chat_id = update.effective_chat.id
-    msg = await context.bot.send_message(chat_id=chat_id, text=testo)
+    extra = {"reply_markup": reply_markup} if reply_markup else {}
+    msg = await context.bot.send_message(chat_id=chat_id, text=testo, **extra)
     if in_gruppo(update):
         await cancella_comando(update)
         context.job_queue.run_once(
-            _elimina_job, SECONDI_MSG_TEMPORANEI, data=(chat_id, msg.message_id)
+            _elimina_job, secondi, data=(chat_id, msg.message_id)
         )
 
 

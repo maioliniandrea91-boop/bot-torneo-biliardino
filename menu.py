@@ -7,6 +7,7 @@ from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeChatAdminis
 from telegram.ext import ContextTypes
 
 import app_tornei
+import avvisi_privati
 import comando_locandina
 import servizio
 import statistiche
@@ -55,8 +56,13 @@ def testo_help(is_utente_admin: bool) -> str:
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.type == "private":   # ha avviato il bot: le chiamate in privato arrivano
+        avvisi_privati.segna(db_connect(), update.effective_user.id, True)
     if context.args and context.args[0] == "app":   # link "Apri" dal gruppo
         await app_tornei.invia_bottone_app(update, context)
+        return
+    if context.args and context.args[0] == avvisi_privati.START_CHIAMATE:   # «🔔 Attiva le chiamate»
+        await update.message.reply_text(app_tornei.testo_chiamate_attive(update.effective_user.id))
         return
     mostra_admin = is_admin(update.effective_user.id) and update.effective_chat.type == "private"
     await update.message.reply_text(testo_help(mostra_admin))

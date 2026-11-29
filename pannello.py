@@ -15,6 +15,7 @@ import io
 
 from aiohttp import web
 
+import avvisi_privati
 import cmd_tornei
 import comando_locandina
 import logica_tornei as L
@@ -87,8 +88,13 @@ async def h_stato(req):
         pagina = int(req.query.get("pagina", "1"))
     except ValueError:
         pagina = 1
-    return web.json_response(stato_pannello(_db(), pagina, req.query.get("cerca", "")[:60]),
-                             headers={"Cache-Control": "no-store"})
+    conn = _db()
+    stato = stato_pannello(conn, pagina, req.query.get("cerca", "")[:60])
+    try:   # 🔔/🔕 per giocatore: chi riceve le chiamate in privato
+        stato["chiamate"] = await avvisi_privati.copertura(req.app.get("bot"), conn, stato["attivo"]["id"], _is_admin)
+    except Exception:
+        stato["chiamate"] = {}
+    return web.json_response(stato, headers={"Cache-Control": "no-store"})
 
 
 # ======================= AZIONI =======================

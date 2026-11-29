@@ -8,9 +8,10 @@ li accorpa lui con /unisci). Si apre dal bottone «📝 Iscriviti» sotto la lis
 squadre e sotto la locandina (t.me/<bot>/sfide?startapp=iscrizione).
 
 API (autenticazione Telegram come il resto della Mini App):
-  GET  /api/iscrizione
+  GET  /api/iscrizione?med=A|sempre   (anche medagliere dei tornei e "privato": il bot può scrivergli)
   POST /api/iscrizione {"azione": "iscrivi", "g1": "...", "g2": "..."}
                        {"azione": "ritira", "nome": "Nome1-Nome2"}
+                       {"azione": "privato"}   (permesso a scrivergli dato nel popup della Mini App)
                        {"azione": "modifica", "nome": "Nome1-Nome2", "g1": "...", "g2": "..."}
 Dopo iscrivi e ritira la lista nuova va in fondo al gruppo (la vecchia sparisce).
 """
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+import avvisi_privati
 import logica_tornei as L
 import statistiche as ST
 from chat_telegram import pubblica_lista_gruppo
@@ -47,7 +49,14 @@ def nome_coppia(conn, g1: str, g2: str) -> str | None:
     return f"{ST.nome_canonico(conn, g1)}-{ST.nome_canonico(conn, g2)}"
 
 
-def stato_iscrizione(conn, uid: int) -> dict:
+def _medagliere(conn, med: str = "") -> dict:
+    """Medagliere dei tornei (esclusi i 5X), come /medagliere: anno in corso, un anno o «sempre»."""
+    anno = None if med == "sempre" else (int(med) if med.isdigit() else ST._oggi().year)
+    righe, contati, _ = ST.calcola_medagliere(conn, anno)
+    return {"anno": anno, "contati": contati, "righe": [{"nome": n, "m": m} for n, m in righe]}
+
+
+def stato_iscrizione(conn, uid: int, med: str = "") -> dict:
     tid, nome = get_torneo_attivo(conn)
     righe = conn.execute("SELECT nome_squadra, user_id FROM squadre WHERE torneo_id = ? ORDER BY id",
                          (tid,)).fetchall()
@@ -59,12 +68,26 @@ def stato_iscrizione(conn, uid: int) -> dict:
         "giocatori": [r[0] for r in conn.execute("SELECT nome FROM giocatori ORDER BY nome COLLATE NOCASE")],
         "admin": bool(_is_admin(uid)),
         "gruppo": chat_gruppo_registrato(conn) is not None,
+        "medagliere": _medagliere(conn, med),
+        "anni": ST.anni_con_dati(conn),
+        "io": (lambda r: r[0] if r else None)(conn.execute(   # giocatore collegato con /sonoio («👤 Io»)
+            "SELECT g.nome FROM giocatori_telegram t JOIN giocatori g ON g.id = t.giocatore_id WHERE t.user_id = ?",
+            (uid,)).fetchone()),
     }
 
 
 async def h_stato(req):
     uid = int(_utente(req)["id"])
-    return web.json_response(stato_iscrizione(_db(), uid), headers={"Cache-Control": "no-store"})
+    conn = _db()
+    stato = stato_iscrizione(conn, uid, req.query.get("med", "")[:10])
+    # il bot può scrivergli in privato? (chiamate del torneo senza «Avvia»)
+    bot = req.app.get("bot")
+    stato["privato"] = await avvisi_privati.raggiungibile(bot, conn, uid)
+    try:
+        stato["bot"] = bot.username if bot is not None else None   # per il link «Attiva le chiamate»
+    except Exception:
+        stato["bot"] = None
+    return web.json_response(stato, headers={"Cache-Control": "no-store"})
 
 
 async def _lista_nel_gruppo(req, conn, intestazione: str) -> str:
@@ -90,6 +113,9 @@ async def h_azione(req):
     conn = _db()
     chi = u.get("first_name") or u.get("username") or "?"
     az = d.get("azione")
+    if az == "privato":   # permesso dato nel popup della Mini App (requestWriteAccess)
+        avvisi_privati.segna(conn, uid, True)
+        return _json(True, "🔔 Chiamate attive: ti scrivo in privato quando tocca alla tua coppia.")
     if az == "iscrivi":
         coppia = nome_coppia(conn, d.get("g1", ""), d.get("g2", ""))
         if not coppia:
