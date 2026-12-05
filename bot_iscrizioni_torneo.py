@@ -82,7 +82,10 @@ from telegram.ext import (
 )
 
 import app_tornei
+import logging
+
 import comando_locandina
+from riprova import job_con_riprova
 import servizio
 import statistiche
 from chat_telegram import cancella_comando, rispondi, ripubblica_lista_gruppo
@@ -105,6 +108,10 @@ async def all_avvio(application):
 
 
 def main():
+    # log su Railway: avvisi ed errori del bot (ripubblicazioni, invii falliti…), senza
+    # la riga di ogni richiesta a Telegram
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     app = (Application.builder().token(TOKEN).post_init(all_avvio)
            .post_shutdown(app_tornei.ferma_server).build())
     app.add_handler(CommandHandler("start", start))
@@ -143,7 +150,7 @@ def main():
     servizio.registra(app, db_connect, DB_PATH, is_admin, ADMIN_IDS)
 
     app.job_queue.run_daily(
-        sondaggio_automatico,
+        job_con_riprova(sondaggio_automatico, "Sondaggio del lunedì", ADMIN_IDS),
         time=ORARIO_SONDAGGIO_GIOCO_LIBERO,
         days=(1,),  # ATTENZIONE: dalla versione 20.0 di python-telegram-bot la
                     # convenzione è cambiata: 0=domenica ... 6=sabato (non più

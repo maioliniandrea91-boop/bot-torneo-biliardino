@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -57,6 +58,9 @@ from config import CHIAVE_CHAT_GIOCO_LIBERO, LIMITE_COPPIE_MAX, LIMITE_COPPIE_MI
 from database import db_connect as _db_predefinito
 from database import max_coppie
 from locandina import FORMULE, genera_locandina, testo_data
+from riprova import con_riprova
+
+log = logging.getLogger("bot.locandina")
 
 FUSO = ZoneInfo("Europe/Rome")
 ORA_DEFAULT = "21:30"
@@ -67,7 +71,11 @@ PREMI_DEFAULT = "BV"
 RITARDO_MASSIMO = timedelta(hours=6)
 # Ripubblicazione: poco meno di 48h, perché Telegram permette al bot di
 # cancellare un suo messaggio solo entro 48 ore dall'invio.
-INTERVALLO_REPOST = timedelta(hours=47, minutes=50)
+# 47 ore: Telegram fa cancellare al bot solo i post con meno di 48 ore, così resta
+# un'ora per riprovare (2, 5, 10, 15… minuti) se Telegram non risponde.
+INTERVALLO_REPOST = timedelta(hours=47)
+ATTESE_REPOST = (2, 5, 10)   # minuti tra un tentativo fallito e il successivo, poi ogni 15
+_falliti_repost: dict[int, int] = {}
 
 # Vengono impostati da registra() con le funzioni del file principale
 # (senza registra(), es. pannello della Mini App nei test: valori di config)
@@ -481,19 +489,22 @@ async def ripubblica_locandina(bot, job_queue, numero: int | None = None, con_48
     if not avviso:
         testo += f"\n\n{_riga_posti(iscritte, conn, torneo_ref)}"
     try:
-        nuovo = await bot.send_photo(chat_id=gruppo, photo=file_id, caption=testo, **_bottone(bot))
+        nuovo = await con_riprova(bot.send_photo, chat_id=gruppo, photo=file_id, caption=testo, **_bottone(bot))
     except Exception as e:
+        log.warning("Ripubblicazione manuale n° %s non riuscita: %s", lid, e)
         return f"❌ Locandina n° {lid} NON ripubblicata: errore Telegram ({e})."
+    _falliti_repost.pop(lid, None)
     conn.execute("UPDATE locandine SET msg_gruppo = ?, torneo_ref = ?, avviso_post = NULL WHERE id = ?",
                  (nuovo.message_id, torneo_ref, lid))
     conn.commit()
-    await _cancella_post_vecchi(bot, conn, gruppo, nuovo.message_id, msg_vecchio)
+    tolto = await _cancella_post_vecchi(bot, conn, gruppo, nuovo.message_id, msg_vecchio)
     if not avviso and _ripubblica_lista:
         try:
             await _ripubblica_lista(bot, conn, gruppo)
         except Exception:
             pass
-    esito = f"✅ Locandina n° {lid} ripubblicata nel gruppo (post precedente tolto)." + avviso
+    esito = (f"✅ Locandina n° {lid} ripubblicata nel gruppo (post precedente tolto)." if tolto else
+             f"✅ Locandina n° {lid} ripubblicata nel gruppo.\n{AVVISO_POST_RIMASTO}") + avviso
     ripeti = conn.execute("SELECT ripeti FROM locandine WHERE id = ?", (lid,)).fetchone()[0]
     if con_48h or ripeti:  # il giro riparte da adesso, così resta nella finestra delle 48h
         conn.execute("UPDATE locandine SET ripeti = 1 WHERE id = ?", (lid,))
@@ -666,6 +677,10 @@ def _iscrizioni_aperte(conn) -> bool:
     return row is None or row[0] == "1"
 
 
+AVVISO_POST_RIMASTO = ("⚠️ Il post precedente della locandina è rimasto nel gruppo (Telegram non fa "
+                       "cancellare al bot i messaggi con più di 48 ore): toglilo a mano.")
+
+
 def _ferma_repost(conn, job_queue, lid: int):
     conn.execute("UPDATE locandine SET ripeti = 0, prossimo_repost = NULL WHERE id = ?", (lid,))
     conn.commit()
@@ -736,8 +751,10 @@ async def _cancella_post_vecchi(bot, conn, gruppo: int, tranne_msg: int, vecchio
     if vecchio and vecchio != tranne_msg:  # post precedente della stessa locandina
         try:
             await bot.delete_message(chat_id=gruppo, message_id=vecchio)
-        except Exception:
-            pass
+        except Exception as e:
+            log.warning("Post %s della locandina non cancellato: %s", vecchio, e)
+            return False
+    return True
 
 
 async def _iscritte(conn, torneo_ref) -> int:
@@ -814,6 +831,8 @@ async def _job_repost(context: ContextTypes.DEFAULT_TYPE):
     elif inizio is None or adesso >= inizio:
         motivo = "il torneo è già iniziato"
     if motivo:
+        log.info("Ripubblicazioni locandina n° %s fermate: %s", lid, motivo)
+        _falliti_repost.pop(lid, None)
         _ferma_repost(conn, jq, lid)
         await _avvisa_admin(bot, f"🔁 Ripubblicazioni della locandina n° {lid} fermate: {motivo}.")
         return
@@ -825,15 +844,31 @@ async def _job_repost(context: ContextTypes.DEFAULT_TYPE):
         return
     didascalia = f"{_testo_completo(didascalia, extra)}\n\n{_riga_posti(iscritte, conn, torneo_ref)}"
     try:
-        nuovo = await bot.send_photo(chat_id=gruppo, photo=file_id, caption=didascalia, **_bottone(bot))
+        nuovo = await con_riprova(bot.send_photo, chat_id=gruppo, photo=file_id, caption=didascalia,
+                                  **_bottone(bot))
     except Exception as e:
-        # riprovo tra un'ora, senza toccare il post precedente
-        _programma_repost(conn, jq, lid, adesso + timedelta(hours=1))
-        await _avvisa_admin(bot, f"⚠️ Ripubblicazione n° {lid} non riuscita ({e}). Riprovo tra un'ora.")
+        # riprovo presto (2, 5, 10, poi ogni 15 minuti), senza toccare il post precedente
+        falliti = _falliti_repost.get(lid, 0) + 1
+        _falliti_repost[lid] = falliti
+        minuti = ATTESE_REPOST[falliti - 1] if falliti <= len(ATTESE_REPOST) else 15
+        log.warning("Ripubblicazione locandina n° %s non riuscita (tentativo %s): %s. Riprovo tra %s min",
+                    lid, falliti, e, minuti)
+        _programma_repost(conn, jq, lid, adesso + timedelta(minutes=minuti))
+        if falliti == 1:   # un solo avviso, non uno per tentativo
+            await _avvisa_admin(bot, f"⚠️ Ripubblicazione n° {lid} non riuscita ({e}). "
+                                     f"Riprovo tra {minuti} minuti e poi da solo finché riesce.")
         return
+    falliti = _falliti_repost.pop(lid, 0)
+    log.info("Locandina n° %s ripubblicata (messaggio %s)", lid, nuovo.message_id)
     conn.execute("UPDATE locandine SET msg_gruppo = ?, avviso_post = NULL WHERE id = ?", (nuovo.message_id, lid))
     conn.commit()
-    await _cancella_post_vecchi(bot, conn, gruppo, nuovo.message_id, msg_vecchio)
+    tolto = await _cancella_post_vecchi(bot, conn, gruppo, nuovo.message_id, msg_vecchio)
+    if falliti or not tolto:
+        righe = [f"✅ Locandina n° {lid} ripubblicata"
+                 + (f" al tentativo {falliti + 1}." if falliti else ".")]
+        if not tolto:
+            righe.append(AVVISO_POST_RIMASTO)
+        await _avvisa_admin(bot, "\n".join(righe))
     if _ripubblica_lista:  # lista squadre subito sotto la locandina, la vecchia sparisce
         try:
             await _ripubblica_lista(bot, conn, gruppo)
@@ -874,8 +909,9 @@ async def _pubblica(bot, lid: int, job_queue=None) -> str:
     if iscritte:  # locandina a iscrizioni già aperte: mostra subito i posti
         didascalia = f"{didascalia}\n\n{_riga_posti(iscritte, conn, att[0])}"
     try:
-        msg = await bot.send_photo(chat_id=gruppo, photo=file_id, caption=didascalia, **_bottone(bot))
+        msg = await con_riprova(bot.send_photo, chat_id=gruppo, photo=file_id, caption=didascalia, **_bottone(bot))
     except Exception as e:
+        log.warning("Pubblicazione locandina n° %s non riuscita: %s", lid, e)
         return (f"❌ Locandina n° {lid} NON pubblicata: errore Telegram ({e})."
                 + (f"\n{esito_torneo}" if esito_torneo else "") + (f"\n{esito_max}" if esito_max else ""))
     conn.execute(

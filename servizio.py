@@ -13,6 +13,7 @@
 """
 import asyncio
 import hashlib
+import logging
 import os
 import sqlite3
 import tempfile
@@ -66,7 +67,7 @@ async def gestore_errori(update: object, context: ContextTypes.DEFAULT_TYPE) -> 
     e = context.error
     # rete instabile e doppia istanza durante un deploy: normali, non si segnalano
     if isinstance(e, (NetworkError, TimedOut, Conflict)):
-        print("Errore di rete ignorato:", e)
+        logging.getLogger("bot").warning("Errore di rete ignorato: %s", e)
         return
     dove = "comando"
     if isinstance(update, Update) and update.effective_message and update.effective_message.text:
@@ -282,4 +283,6 @@ def registra(app, db_connect, db_path, is_admin, admin_ids):
     app.add_handler(CallbackQueryHandler(conferma_ripristino, pattern=r"^ripr:"))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, ricevi_inoltro), group=-1)
     app.add_error_handler(gestore_errori)
-    app.job_queue.run_daily(job_backup, time=ORARIO_BACKUP, name="backup_giornaliero")
+    from riprova import job_con_riprova
+    app.job_queue.run_daily(job_con_riprova(job_backup, "Backup giornaliero", admin_ids),
+                            time=ORARIO_BACKUP, name="backup_giornaliero")

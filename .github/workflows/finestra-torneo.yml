@@ -46,3 +46,5 @@ jobs:
         run: python test_locandina_app.py
       - name: Test scheda Iscrizione (Mini App)
         run: python test_iscrizione.py
+      - name: Test riprove se Telegram non risponde
+        run: python test_riprova.py

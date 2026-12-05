@@ -1024,5 +1024,8 @@ def registra(app, db_connect, is_admin, rispondi, cancella_comando):
         app.add_handler(CommandHandler(nome, funz))
     if app.job_queue is not None:
         # PTB >= 20: 0 = domenica, 1 = lunedì (come il sondaggio del gioco libero)
-        app.job_queue.run_daily(classifica_settimanale, time=ORARIO_CLASSIFICA_SETTIMANALE,
+        from config import ADMIN_IDS
+        from riprova import job_con_riprova
+        app.job_queue.run_daily(job_con_riprova(classifica_settimanale, "Classifica del lunedì", ADMIN_IDS),
+                                time=ORARIO_CLASSIFICA_SETTIMANALE,
                                 days=(1,), name="classifica_settimanale_lunedi")
