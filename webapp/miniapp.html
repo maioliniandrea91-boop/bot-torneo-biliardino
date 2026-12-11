@@ -1239,7 +1239,7 @@ function vSfClassifica(){
     <p class="muted" style="margin:0 6px">G = partite giocate · V = vinte · l'Elo parte da 1000 a inizio anno</p></section>`;
 }
 /* ---------- scheda Iscrizione (tutti i membri): come /iscrivi e /ritira, + medagliere dei tornei ---------- */
-let IS = null, isB = ["",""], isI = 0, isMod = "";   // isMod = coppia in modifica (cambia compagno)
+let IS = null, isB = ["",""], isI = 0, isMod = "", isInvio = false;   // isInvio = iscrizione in corso (blocca il doppio tocco)   // isMod = coppia in modifica (cambia compagno)
 let isMed = "", isMedCerca = "";                       // medagliere: anno scelto ("" = anno in corso) e filtro nome
 async function caricaIscrizione(){
   try{
@@ -1280,7 +1280,7 @@ function vIscrizione(){
   else if (!puo) h += '<section><div class="card"><span class="muted">Sei già iscritto: per cambiare compagno usa «Modifica» qui sotto.</span></div></section>';
   else h += `<section><h2>Iscrivi la tua coppia</h2><div class="card">
       <div class="vs">${isSlot(0)}${isSlot(1)}</div>
-      <button class="b pri big" style="margin-top:10px" onclick="isIscrivi()" ${isB[0]&&isB[1]?"":"disabled"}>Iscrivi${isB[0]&&isB[1] ? " " + esc(isB[0]+"-"+isB[1]) : ""}</button>
+      <button class="b pri big" style="margin-top:10px" onclick="isIscrivi()" ${isB[0]&&isB[1]&&!isInvio?"":"disabled"}>${isInvio ? "Iscrizione…" : "Iscrivi" + (isB[0]&&isB[1] ? " " + esc(isB[0]+"-"+isB[1]) : "")}</button>
       <p class="muted" style="margin:6px 2px 0">${IS.gruppo ? "La lista aggiornata va in fondo al gruppo." : "⚠️ Nessun gruppo registrato."}</p>
     </div></section>`;
   if (mie.length && !IS.privato && !IS.admin) h += `<section><div class="card"><div class="row"><span>🔕 Non ti arriva l'avviso quando tocca a te</span><button class="b pri" onclick="isChiediChiamate(false)">🔔 Avvisami quando gioco</button></div>
@@ -1364,7 +1364,13 @@ function isFiltra(q){
 }
 function isMetti(nome){ isB[isI] = nome || ""; chiudiFoglio(); render(); }
 async function isIscrivi(){
-  if (await isPost({azione:"iscrivi", g1:isB[0], g2:isB[1]})) { isB = ["",""]; if (!IS.admin) setTimeout(() => isChiediChiamate(true), 600); }
+  if (isInvio) return;
+  isInvio = true; render();
+  const d = await isPost({azione:"iscrivi", g1:isB[0], g2:isB[1]});
+  isInvio = false;
+  if (d) isB = ["",""];   // dopo l'avviso di iscrizione le caselle si svuotano (prima restavano compilate)
+  render();
+  if (d && !IS.admin) setTimeout(() => isChiediChiamate(true), 600);
 }
 function isApriMod(nome){ isMod = nome; isB = nome.split("-").map(x => x.trim()).concat(["",""]).slice(0,2); render(); scrollTo(0,0); }
 function isAnnullaMod(){ isMod = ""; isB = ["",""]; render(); }
