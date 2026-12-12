@@ -138,6 +138,8 @@ async def h_azione(req):
     az = d.get("azione")
 
     if az in ("iscrivi", "rinomina"):
+        import anagrafica
+        prima_id = anagrafica.ultimo_id(conn)
         nuovo = nome_coppia(conn, d.get("g1", ""), d.get("g2", ""))
         if not nuovo:
             return _json(False, "Scrivi entrambi i giocatori.")
@@ -148,7 +150,9 @@ async def h_azione(req):
             esito = L.rinomina_coppia(conn, str(d.get("pos", "")).strip(), nuovo)
         if not esito.ok:
             return _json(False, esito.testo)
-        return _json(True, esito.testo, avviso=await _lista_nel_gruppo(req, conn, esito.testo))
+        avviso = await _lista_nel_gruppo(req, conn, esito.testo)
+        simili = await anagrafica.segnala_nuovi_simili(req.app.get("bot"), conn, prima_id, "pannello", "Tornei", salta=uid)
+        return _json(True, esito.testo, avviso="\n".join(x for x in (avviso, simili) if x))
 
     if az == "rimuovi":
         esito = L.rimuovi_coppia(conn, str(d.get("nome", "")))

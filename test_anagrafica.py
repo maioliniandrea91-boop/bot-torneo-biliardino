@@ -149,6 +149,24 @@ async def main():
     assert r["ok"]
     assert not any({x["doppione"]["nome"], x["giusto"]["nome"]} == {"Marco", "Marco R"} for x in (await elenco())["doppioni"])
 
+    # ---- nome nuovo simile a uno esistente: avviso agli admin («forse è…?»)
+    n0 = len(bot.inviati)
+    r = await cli.post("/api/iscrizione", json={"azione": "iscrivi", "g1": "Marcco", "g2": "Zeta"},
+                       headers={"X-Init-Data": T.init_data(UTENTE)})
+    assert (await r.json())["ok"]
+    privati = [m for m in bot.inviati[n0:] if m[1] == ADMIN]
+    assert len(privati) == 1 and "«Marcco» — forse è «Marco»" in privati[0][2] and "Zeta" not in privati[0][2], privati
+    n0 = len(bot.inviati)
+    r = await cli.post("/api/pannello", json={"azione": "iscrivi", "g1": "Lucaa", "g2": "Ypsilon"},
+                       headers={"X-Init-Data": T.init_data(ADMIN)})
+    r = await r.json()
+    assert r["ok"] and "forse è" in r["avviso"] and "Luca B" in r["avviso"], r
+    assert not [m for m in bot.inviati[n0:] if m[1] == ADMIN]   # l'admin lo vede a schermo, niente privato
+    r = await cli.post("/api/iscrizione", json={"azione": "iscrivi", "g1": "Nuovissimo", "g2": "Altrettanto"},
+                       headers={"X-Init-Data": T.init_data(UTENTE + 1)})
+    assert (await r.json())["ok"]
+    assert not [m for m in bot.inviati if m[1] == ADMIN and "Nuovissimo" in m[2]]   # nessun simile: nessun avviso
+
     await cli.close()
     print("test_anagrafica: tutto OK")
 

@@ -29,6 +29,7 @@ from html import escape
 
 from aiohttp import web
 
+import anagrafica as AN
 import statistiche as ST
 from database import chat_gruppo_registrato
 
@@ -173,7 +174,8 @@ async def _segnala_soprannomi(req, conn, uid, soprannomi, numero):
     nomi_id = dict(conn.execute("SELECT id, nome FROM giocatori").fetchall())
     righe = "\n".join(f"• «{n}» → {nomi_id.get(gid, '?')}" for n, gid in soprannomi)
     await _avvisa_admin(req, f"🔗 {_chi(req)} ha aggiunto dei soprannomi dalla Mini App (sfida n° {numero}):\n"
-                             f"{righe}\nSe uno è sbagliato: /toglisoprannome Nome, poi annulla e rifai la sfida.",
+                             f"{righe}\nSe uno è sbagliato: Mini App → Tornei → Giocatori → apri il giocatore e togli il soprannome (✕), "
+                             "poi correggi la sfida (✏️ in Sfide → Ultime).",
                         salta=uid)
 
 
@@ -208,6 +210,7 @@ async def _salva(req, conn, uid: int, d: dict):
         if gia:
             return _json(False, f"⚠️ Questa sfida è già stata salvata poco fa (n° {gia}). Se l'avete giocata davvero un'altra volta, riprova tra qualche minuto.", doppia=gia)
 
+    prima_id = AN.ultimo_id(conn)
     for n, gid in soprannomi:
         errore = ST.aggiungi_soprannome(conn, n, gid)
         if errore:
@@ -224,6 +227,10 @@ async def _salva(req, conn, uid: int, d: dict):
     intest = ST.intestazione_sfide(numeri, nuovi, data_sfida, oggi) + firma
     avviso = await _classifica_nel_gruppo(req, conn, intest, data_sfida.year)
     await _segnala_soprannomi(req, conn, uid, soprannomi, numeri[0])
+    simili = await AN.segnala_nuovi_simili(req.app.get("bot"), conn, prima_id, chi, f"Sfide (sfida n° {numeri[0]})",
+                                           salta=uid if _is_admin(uid) else None)
+    if simili and _is_admin(uid):   # l'admin lo vede a schermo invece che in privato
+        avviso = ((avviso + "\n") if avviso else "") + simili
     testo = f"✅ Sfida n° {numeri[0]} salvata" + (f" per {ufficiali[per]}" if per is not None else "")
     if nuovi:
         testo += " · 🆕 " + ", ".join(nuovi)

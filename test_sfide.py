@@ -129,7 +129,7 @@ async def main():
     assert r["nomi"] == ["Giovanni", "Luca", "Paolo", "Michele"]
     assert (await stato())["ultime"]["sfide"][0]["a"] == ["Giovanni", "Luca"]
     msg = [x for x in bot.inviati if x[1] == ADMIN2]
-    assert len(msg) == avvisi + 1 and "«Gio» → Giovanni" in msg[-1][2] and "/toglisoprannome" in msg[-1][2]
+    assert len(msg) == avvisi + 1 and "«Gio» → Giovanni" in msg[-1][2] and "Tornei → Giocatori" in msg[-1][2]
     assert any(x[1] == ADMIN and "soprannomi" in x[2] for x in bot.inviati)   # avvisati tutti gli admin
 
     # soprannome che si scontra con un giocatore già in sfida -> doppio

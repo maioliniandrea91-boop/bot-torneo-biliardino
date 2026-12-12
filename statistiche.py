@@ -736,7 +736,12 @@ async def sfida(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         + "\n• ".join(errori) + "\n\n" + ESEMPIO_SFIDA)
         return
 
+    import anagrafica
+    prima_id = anagrafica.ultimo_id(conn)
     numeri, nuovi = salva_sfide(conn, lette, data_sfide, update.effective_user.id)
+    if nuovi:   # nome nuovo simile a uno già in anagrafica: avviso in privato agli admin
+        u = update.effective_user
+        await anagrafica.segnala_nuovi_simili(context.bot, conn, prima_id, u.first_name or u.username or "?", "/sfida")
     intest = intestazione_sfide(numeri, nuovi, data_sfide, oggi)
     testo_cl = testo_classifica(conn, data_sfide.year)
     await _mostra(update, context, conn, "classifica_msg", escape(intest) + "\n\n" + testo_cl)

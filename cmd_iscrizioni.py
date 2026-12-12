@@ -27,12 +27,16 @@ async def iscrivi(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await rispondi(update, context, "Uso corretto: /iscrivi NomeSquadra")
         return
 
+    import anagrafica
+    prima_id = anagrafica.ultimo_id(conn)
     esito = L.iscrivi_coppia(conn, user.id, user.username or user.first_name,
                              " ".join(context.args), is_admin(user.id))
     if not esito.ok:
         await rispondi(update, context, esito.testo)
         return
     await pubblica_lista(update, context, conn, torneo_id, nome_torneo, esito.testo)
+    # nome nuovo simile a uno già in anagrafica: avviso in privato agli admin, mai nel gruppo
+    await anagrafica.segnala_nuovi_simili(context.bot, conn, prima_id, user.first_name or user.username or "?", "/iscrivi")
 
 
 async def squadre(update: Update, context: ContextTypes.DEFAULT_TYPE):

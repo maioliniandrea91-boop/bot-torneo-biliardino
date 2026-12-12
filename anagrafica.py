@@ -370,6 +370,76 @@ def _norm(nome: str) -> str:
     return " ".join(s.replace(".", " ").replace("'", " ").split())
 
 
+def _motivo(xa: str, xb: str) -> str | None:
+    """Perché due nomi (già normalizzati) sembrano la stessa persona, o None."""
+    if xa == xb:
+        return "stesso nome (maiuscole/accenti)"
+    pa, pb = xa.split(), xb.split()
+    if pa and pb and pa[0] == pb[0] and (len(pa) == 1 or len(pb) == 1):
+        return "stesso nome, uno con iniziale/cognome (omonimi?)"
+    if min(len(xa), len(xb)) >= 4 and difflib.SequenceMatcher(None, xa, xb).ratio() >= 0.8:
+        return "nomi molto simili (refuso?)"
+    if (len(pa) == 1 or len(pb) == 1) and min(len(pa[0]), len(pb[0])) >= 4 \
+            and difflib.SequenceMatcher(None, pa[0], pb[0]).ratio() >= 0.85:
+        return "nome simile, uno con iniziale/cognome (refuso?)"
+    return None
+
+
+def simili_a(conn, gid: int) -> list[tuple[str, str]]:
+    """Giocatori dal nome simile a quello di gid: [(nome, motivo)], esclusi i «sono diversi»."""
+    g = _giocatore(conn, gid)
+    if not g:
+        return []
+    ignorati = {b if a == gid else a for a, b in conn.execute(
+        "SELECT a, b FROM giocatori_non_doppioni WHERE a = ? OR b = ?", (gid, gid))}
+    x = _norm(g[1])
+    out = []
+    for oid, nome in conn.execute("SELECT id, nome FROM giocatori WHERE id != ?", (gid,)):
+        if oid not in ignorati:
+            m = _motivo(x, _norm(nome))
+            if m:
+                out.append((nome, m))
+    return sorted(out, key=lambda t: t[0].lower())
+
+
+def ultimo_id(conn) -> int:
+    """Da chiamare prima di un'iscrizione/sfida: i giocatori con id più alto sono quelli nuovi."""
+    crea_tabelle(conn)
+    return conn.execute("SELECT COALESCE(MAX(id), 0) FROM giocatori").fetchone()[0]
+
+
+def avviso_nuovi_simili(conn, prima_id: int, chi: str, dove: str) -> str | None:
+    """Testo per gli admin se i giocatori creati dopo prima_id somigliano a uno già esistente."""
+    righe = []
+    for gid, nome in conn.execute("SELECT id, nome FROM giocatori WHERE id > ? ORDER BY id", (prima_id,)).fetchall():
+        simili = simili_a(conn, gid)
+        if simili:
+            righe.append(f"• «{nome}» — forse è " + " o ".join(f"«{n}»" for n, _ in simili[:3]) +
+                         f"? ({simili[0][1]})")
+    if not righe:
+        return None
+    return (f"⚠️ Nuovo giocatore da {dove} ({chi}):\n" + "\n".join(righe) +
+            "\nSe è la stessa persona: Mini App → Tornei → Giocatori → Possibili doppioni → «Unisci…».")
+
+
+async def segnala_nuovi_simili(bot, conn, prima_id: int, chi: str, dove: str, salta: int | None = None) -> str | None:
+    """Manda l'avviso in privato agli admin (tranne `salta`, che di solito lo vede già a schermo).
+    Ritorna il testo (o None). Mai un errore: l'iscrizione o la sfida è già fatta."""
+    try:
+        from config import ADMIN_IDS
+        testo = avviso_nuovi_simili(conn, prima_id, chi, dove)
+        if testo and bot is not None:
+            for aid in ADMIN_IDS:
+                if aid != salta:
+                    try:
+                        await bot.send_message(chat_id=aid, text=testo)
+                    except Exception:
+                        pass   # admin che non ha mai scritto al bot
+        return testo
+    except Exception:
+        return None
+
+
 def possibili_doppioni(conn, quanti: int = 30) -> list[dict]:
     """Coppie di giocatori dal nome simile che non hanno mai giocato insieme o contro
     (nella stessa sfida o nello stesso torneo): candidati da unire."""
@@ -396,15 +466,7 @@ def possibili_doppioni(conn, quanti: int = 30) -> list[dict]:
             coppia = (min(ga, gb), max(ga, gb))
             if coppia in insieme or coppia in ignorati:
                 continue
-            motivo = None
-            if xa == xb:
-                motivo = "stesso nome (maiuscole/accenti)"
-            else:
-                pa, pb = xa.split(), xb.split()
-                if pa[0] == pb[0] and (len(pa) == 1 or len(pb) == 1):
-                    motivo = "stesso nome, uno con iniziale/cognome (omonimi?)"
-                elif min(len(xa), len(xb)) >= 4 and difflib.SequenceMatcher(None, xa, xb).ratio() >= 0.8:
-                    motivo = "nomi molto simili (refuso?)"
+            motivo = _motivo(xa, xb)
             if motivo:
                 info = lambda g, n: {"id": g, "nome": n, "sfide": sfide.get(g, 0), "tornei": tornei.get(g, 0)}
                 # proposto come «giusto» chi ha più dati

@@ -20,6 +20,7 @@ from __future__ import annotations
 from aiohttp import web
 
 import avvisi_privati
+import anagrafica as AN
 import logica_tornei as L
 import statistiche as ST
 from chat_telegram import pubblica_lista_gruppo
@@ -116,6 +117,7 @@ async def h_azione(req):
     if az == "privato":   # permesso dato nel popup della Mini App (requestWriteAccess)
         avvisi_privati.segna(conn, uid, True)
         return _json(True, "🔔 Fatto: ti scrivo in privato quando tocca alla tua coppia e su quale biliardino.")
+    prima_id = AN.ultimo_id(conn)
     if az == "iscrivi":
         coppia = nome_coppia(conn, d.get("g1", ""), d.get("g2", ""))
         if not coppia:
@@ -152,6 +154,11 @@ async def h_azione(req):
         return _json(False, esito.testo.replace("/ritira", "«Ritira»"))
     testo = esito.testo + (" · 🆕 " + ", ".join(nuovi) if nuovi else "")
     avviso = await _lista_nel_gruppo(req, conn, f"{testo}\n📱 Dalla app — {chi}")
+    if nuovi:   # nome nuovo simile a uno già in anagrafica: avviso agli admin («forse è…?»)
+        simili = await AN.segnala_nuovi_simili(req.app.get("bot"), conn, prima_id, chi, "Iscrizione (Mini App)",
+                                               salta=uid if _is_admin(uid) else None)
+        if simili and _is_admin(uid):
+            avviso = ((avviso + "\n") if avviso else "") + simili
     return _json(True, testo, avviso=avviso)
 
 
