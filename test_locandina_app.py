@@ -254,6 +254,17 @@ async def main():
     assert r["ok"] and "sostituita" in r["testo"], r
     assert C.dati_salvati(db_connect(), k2)["caricata"]
 
+    # ---- caso Laurus: torneo chiuso a mano («Chiudi torneo»), poi locandina caricata con Nuovo torneo = SÌ
+    import logica_tornei as L
+    c2 = db_connect()
+    assert L.chiudi_torneo_attivo(c2, forza=True).ok
+    _, r = await az(azione="anteprima", **{**car, "foto": jpg, "nuovo_torneo": True})
+    assert r["ok"] and "apro '" in r["bozza"]["caption"] and "Laurus" in r["bozza"]["caption"], r["bozza"]["caption"]
+    _, r = await az(azione="pubblica", id=r["bozza"]["id"])
+    assert r["ok"] and "Aperto '" in r["testo"] and "Laurus" in r["testo"], r
+    att = db_connect().execute("SELECT nome, data_torneo, max_coppie, in_attesa FROM tornei WHERE chiuso = 0").fetchall()
+    assert len(att) == 1 and att[0][0].endswith("Laurus") and att[0][1] == domenica and att[0][2] == 24 and not att[0][3], att
+
     # ---- locandina vecchia senza dati salvati: ricavati da nome, data e ora
     conn = db_connect()
     cur = conn.execute("INSERT INTO locandine (didascalia, stato, creato_il, nome_torneo, data_torneo, ora_torneo) "
