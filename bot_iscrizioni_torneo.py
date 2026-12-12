@@ -93,9 +93,9 @@ from cmd_iscrizioni import (apri, chiudi, esporta, iscrivi, maxcoppie, reset, ri
                             squadre)
 from cmd_sondaggio import (anteprimasondaggio, modificasondaggio, registragruppo, sondaggio,
                            sondaggio_automatico, vedisondaggio)
-from cmd_tornei import bottoni_podio, eliminatorneo, nometorneo, podio, storico, torneo
+from cmd_tornei import bottoni_podio, chiusura_automatica, eliminatorneo, nometorneo, podio, storico, torneo
 from config import (ADMIN_IDS, CHIAVE_CHAT_GIOCO_LIBERO, DB_PATH, MAX_SQUADRE,
-                    ORARIO_SONDAGGIO_GIOCO_LIBERO, TOKEN, is_admin)
+                    ORARIO_SONDAGGIO_GIOCO_LIBERO, ORARIO_CHIUSURA_TORNEO, TOKEN, is_admin)
 from database import db_connect
 from menu import aggiorna_menu_admin, help_cmd, imposta_menu_comandi, imposta_menu_per_gruppo, start
 
@@ -157,6 +157,10 @@ def main():
                     # 0=lunedì). Quindi lunedì è 1, non 0. Verificato nel
                     # sorgente della libreria (docstring di JobQueue.run_daily).
         name="sondaggio_gioco_libero_lunedi",
+    )
+    app.job_queue.run_daily(   # 6 = sabato (stessa numerazione del lunedì = 1 qui sopra)
+        job_con_riprova(chiusura_automatica, "Chiusura automatica del torneo", ADMIN_IDS),
+        time=ORARIO_CHIUSURA_TORNEO, days=(6,), name="chiusura_torneo_sabato",
     )
 
     print("Bot avviato. Premi Ctrl+C per fermarlo.")

@@ -48,6 +48,7 @@ import asyncio
 import json
 import logging
 import re
+import sqlite3
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -273,6 +274,8 @@ def _piano_torneo(conn, lid: int):
             "La locandina esce lo stesso; il cambio torneo fallo a mano."
         )
     n = conn.execute("SELECT COUNT(*) FROM squadre WHERE torneo_id = ?", (att[0],)).fetchone()[0] if att else 0
+    if att and not n and _in_attesa(conn, att[0]):   # dopo «Chiudi torneo»: riuso il torneo vuoto
+        return True, f"Torneo: alla pubblicazione apro '{nome_nuovo}' con iscrizioni aperte."
     vecchio = f"archivio '{att[1]}' ({n} {'squadra' if n == 1 else 'squadre'}) e " if att else ""
     return True, f"Torneo: alla pubblicazione {vecchio}apro '{nome_nuovo}' con iscrizioni aperte."
 
@@ -286,8 +289,18 @@ def _cambia_torneo(conn, lid: int) -> str | None:
         "SELECT nome_torneo, data_torneo FROM locandine WHERE id = ?", (lid,)
     ).fetchone()
     vecchio = conn.execute(
-        "SELECT nome FROM tornei WHERE chiuso = 0 ORDER BY id DESC LIMIT 1"
+        "SELECT id, nome FROM tornei WHERE chiuso = 0 ORDER BY id DESC LIMIT 1"
     ).fetchone()
+    if vecchio and _in_attesa(conn, vecchio[0]) and not conn.execute(
+            "SELECT COUNT(*) FROM squadre WHERE torneo_id = ?", (vecchio[0],)).fetchone()[0]:
+        # dopo «Chiudi torneo»: il torneo vuoto in attesa diventa quello nuovo (niente vuoti nello storico)
+        conn.execute("UPDATE tornei SET nome = ?, data_torneo = ?, creato_il = ?, in_attesa = 0, max_coppie = NULL "
+                     "WHERE id = ?", (nome_nuovo, data_nuovo, datetime.now().isoformat(), vecchio[0]))
+        conn.execute("INSERT INTO stato (chiave, valore) VALUES ('aperte', '1') "
+                     "ON CONFLICT(chiave) DO UPDATE SET valore = '1'")
+        conn.commit()
+        return f"🏆 Aperto '{nome_nuovo}' con iscrizioni aperte."
+    vecchio = (vecchio[1],) if vecchio else None
     conn.execute("UPDATE tornei SET chiuso = 1 WHERE chiuso = 0")
     conn.execute(
         "INSERT INTO tornei (nome, creato_il, chiuso, data_torneo) VALUES (?, ?, 0, ?)",
@@ -300,6 +313,27 @@ def _cambia_torneo(conn, lid: int) -> str | None:
     conn.commit()
     return (f"🏆 Archiviato '{vecchio[0]}', aperto '{nome_nuovo}' con iscrizioni aperte."
             if vecchio else f"🏆 Aperto '{nome_nuovo}' con iscrizioni aperte.")
+
+
+def _in_attesa(conn, torneo_id: int) -> bool:
+    try:
+        row = conn.execute("SELECT in_attesa FROM tornei WHERE id = ?", (torneo_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return bool(row and row[0])
+
+
+def ferma_repost_torneo(conn, job_queue, torneo_id: int) -> int:
+    """Torneo chiuso: ferma le ripubblicazioni delle sue locandine (i post restano nel gruppo)."""
+    try:
+        lids = [r[0] for r in conn.execute(
+            "SELECT id FROM locandine WHERE torneo_ref = ? AND stato = 'pubblicata' AND ripeti = 1", (torneo_id,))]
+    except sqlite3.OperationalError:   # tabella locandine non ancora creata
+        return 0
+    for lid in lids:
+        _falliti_repost.pop(lid, None)
+        _ferma_repost(conn, job_queue, lid)
+    return len(lids)
 
 
 def _gruppo(conn):

@@ -7,7 +7,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 import logica_tornei as L
-from config import is_admin
+from config import ADMIN_IDS, is_admin
 from database import chat_gruppo_registrato, db_connect, get_torneo_attivo
 
 SOLO_ADMIN = "Comando riservato agli admin."
@@ -217,3 +217,27 @@ async def bottoni_podio(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text(text=(query.message.text or "") + "\n\n" + esito)
     except Exception:
         await context.bot.send_message(chat_id=query.message.chat_id, text=esito)
+
+
+async def chiusura_automatica(context: ContextTypes.DEFAULT_TYPE):
+    """Sabato alle 05:00 (fine finestra del torneo): chiude il torneo attivo se la sua data è passata."""
+    import comando_locandina
+    from zoneinfo import ZoneInfo
+    conn = db_connect()
+    cosa = L.da_chiudere_in_automatico(conn, datetime.now(ZoneInfo("Europe/Rome")).date())
+    if cosa is None:
+        return
+    if isinstance(cosa, str):
+        testo = cosa
+    else:
+        esito = L.chiudi_torneo_attivo(conn)
+        if esito.ok:
+            comando_locandina.ferma_repost_torneo(conn, context.job_queue, esito.dati["torneo_id"])
+            testo = esito.testo.replace("chiuso e archiviato", "chiuso in automatico e archiviato", 1)
+        else:
+            testo = f"🏁 Chiusura automatica non fatta: {esito.testo}"
+    for admin in ADMIN_IDS:
+        try:
+            await context.bot.send_message(chat_id=admin, text=testo)
+        except Exception:
+            pass

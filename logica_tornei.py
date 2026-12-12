@@ -339,12 +339,85 @@ def imposta_max_coppie(conn, valore, torneo_id: int | None = None) -> Esito:
 
 # ======================= TORNEI (attivo e storico) =======================
 
+NOME_IN_ATTESA = "In attesa del prossimo torneo"
+
+
+def in_attesa(conn, torneo_id: int) -> bool:
+    """True se il torneo è il contenitore vuoto aperto da «Chiudi torneo»."""
+    row = conn.execute("SELECT in_attesa FROM tornei WHERE id = ?", (torneo_id,)).fetchone()
+    return bool(row and row[0])
+
+
+def riusa_in_attesa(conn, nome: str, data_torneo: str | None = None) -> bool:
+    """Se il torneo attivo è quello «in attesa» (vuoto), lo trasforma nel torneo nuovo
+    invece di archiviarlo: così nello storico non restano tornei vuoti. Non fa commit."""
+    tid, _ = get_torneo_attivo(conn)
+    if not in_attesa(conn, tid) or conta_squadre(conn, tid):
+        return False
+    conn.execute("UPDATE tornei SET nome = ?, data_torneo = ?, creato_il = ?, in_attesa = 0, max_coppie = NULL "
+                 "WHERE id = ?", (nome, data_torneo, datetime.now().isoformat(), tid))
+    conn.execute("INSERT INTO stato (chiave, valore) VALUES ('aperte', '1') "
+                 "ON CONFLICT(chiave) DO UPDATE SET valore = '1'")
+    return True
+
+
+def _fase_app(conn, torneo_id: int) -> str | None:
+    try:
+        row = conn.execute("SELECT stato FROM app_tornei WHERE torneo_id = ?", (torneo_id,)).fetchone()
+        return (json.loads(row[0]) or {}).get("fase") if row else None
+    except (sqlite3.OperationalError, ValueError, AttributeError):
+        return None
+
+
+def chiudi_torneo_attivo(conn) -> Esito:
+    """Archivia il torneo attivo senza aprirne uno nuovo: resta un torneo vuoto «in attesa»
+    con iscrizioni chiuse, che la prossima locandina (o /torneo) riusa."""
+    tid, nome = get_torneo_attivo(conn)
+    if in_attesa(conn, tid):
+        return _errore("Nessun torneo da chiudere: si è già in attesa della prossima locandina.")
+    if _fase_app(conn, tid) in ("gironi", "ko"):
+        return _errore("Il torneo è in corso nell'app (gironi o fase finale): chiudilo a partite finite.")
+    n = conta_squadre(conn, tid)
+    conn.execute("UPDATE tornei SET chiuso = 1 WHERE id = ?", (tid,))
+    conn.execute("INSERT INTO tornei (nome, creato_il, chiuso, in_attesa) VALUES (?, ?, 0, 1)",
+                 (NOME_IN_ATTESA, datetime.now().isoformat()))
+    conn.execute("INSERT INTO stato (chiave, valore) VALUES ('aperte', '0') "
+                 "ON CONFLICT(chiave) DO UPDATE SET valore = '0'")
+    conn.commit()
+    return Esito(True, f"🏁 Torneo #{tid} «{nome}» chiuso e archiviato ({n} {'coppia' if n == 1 else 'coppie'}).\n"
+                       "Iscrizioni chiuse fino alla prossima locandina.", {"torneo_id": tid, "nome": nome})
+
+
+def da_chiudere_in_automatico(conn, oggi) -> tuple[int, str] | str | None:
+    """Sabato mattina: (id, nome) del torneo attivo da chiudere, se la sua data è passata;
+    un testo per l'admin se non si può decidere da soli; None se non c'è niente da fare."""
+    tid, nome = get_torneo_attivo(conn)
+    if in_attesa(conn, tid):
+        return None
+    row = conn.execute("SELECT data_torneo FROM tornei WHERE id = ?", (tid,)).fetchone()
+    data = row[0] if row else None
+    if not data:
+        if not conta_squadre(conn, tid):
+            return None
+        return (f"🏁 Torneo «{nome}» NON chiuso in automatico: non ha una data (aperto senza locandina). "
+                "Se è finito chiudilo dal pannello: Tornei → Attivo → 🏁 Chiudi torneo.")
+    try:
+        giocato = datetime.fromisoformat(data).date() < oggi
+    except ValueError:
+        return None
+    return (tid, nome) if giocato else None
+
+
 def apri_nuovo_torneo(conn, nuovo_nome: str) -> Esito:
     """Archivia il torneo attivo e ne apre uno nuovo, con iscrizioni aperte.
     Le coppie già iscritte restano legate al torneo vecchio."""
     vecchio_id, vecchio_nome = get_torneo_attivo(conn)
     if nuovo_nome.lower() == vecchio_nome.lower():
         return _errore(f"Il torneo attivo è già '{vecchio_nome}'.")
+    if riusa_in_attesa(conn, nuovo_nome):
+        conn.commit()
+        return Esito(True, f"🏓 Nuovo torneo aperto: '{nuovo_nome}'.",
+                     {"vecchio": vecchio_nome, "nuovo": nuovo_nome})
 
     conn.execute("UPDATE tornei SET chiuso = 1 WHERE id = ?", (vecchio_id,))
     conn.execute(
@@ -380,13 +453,14 @@ def cerca_torneo(conn, cercato: str, colonne: str):
 
 def pagina_tornei(conn, pagina: int) -> dict:
     """Una pagina dello storico (dal più recente). Pagina fuori misura -> la più vicina."""
-    totale = conn.execute("SELECT COUNT(*) FROM tornei").fetchone()[0]
+    totale = conn.execute("SELECT COUNT(*) FROM tornei WHERE in_attesa = 0").fetchone()[0]
     pagine = max(1, -(-totale // PER_PAGINA_STORICO))
     pagina = min(max(pagina, 1), pagine)
     righe = conn.execute("""
         SELECT t.id, t.nome, t.chiuso, COUNT(s.id), t.podio_primo
         FROM tornei t
         LEFT JOIN squadre s ON s.torneo_id = t.id
+        WHERE t.in_attesa = 0
         GROUP BY t.id
         ORDER BY t.id DESC
         LIMIT ? OFFSET ?

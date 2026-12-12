@@ -19,6 +19,8 @@ CHIAVE_CHAT_GIOCO_LIBERO = "chat_id_gioco_libero"   # = gruppo registrato con /r
 CHIAVE_DOMANDA_SONDAGGIO = "sondaggio_domanda"
 CHIAVE_OPZIONI_SONDAGGIO = "sondaggio_opzioni"
 ORARIO_SONDAGGIO_GIOCO_LIBERO = time(hour=10, minute=0, tzinfo=ZoneInfo("Europe/Rome"))
+# sabato, fine della finestra del torneo del venerdì: chiusura automatica del torneo giocato
+ORARIO_CHIUSURA_TORNEO = time(hour=5, minute=0, tzinfo=ZoneInfo("Europe/Rome"))
 DOMANDA_SONDAGGIO_DEFAULT = "Vieni al gioco libero di stasera? 🎱"
 OPZIONI_SONDAGGIO_DEFAULT = ["Sì ✅", "No ❌"]
 

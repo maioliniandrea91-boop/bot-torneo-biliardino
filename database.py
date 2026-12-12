@@ -41,7 +41,9 @@ def db_connect():
     if "max_coppie" not in colonne:
         conn.execute("ALTER TABLE tornei ADD COLUMN max_coppie INTEGER")
     # podio: descrizione e post nel gruppo, per rivederlo e sostituirlo dalla Mini App
-    for nome, tipo in (("podio_descrizione", "TEXT"), ("podio_msg", "INTEGER")):
+    # in_attesa = 1: torneo vuoto aperto da «Chiudi torneo», lo riusa la prossima locandina (o /torneo)
+    for nome, tipo in (("podio_descrizione", "TEXT"), ("podio_msg", "INTEGER"),
+                       ("in_attesa", "INTEGER NOT NULL DEFAULT 0")):
         if nome not in colonne:
             conn.execute(f"ALTER TABLE tornei ADD COLUMN {nome} {tipo}")
     conn.commit()

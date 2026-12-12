@@ -285,6 +285,64 @@ async def main():
     _, r = await az(azione="riordina_esamina")
     assert not r["ok"] and "già in ordine" in r["errore"]
 
+    # ---- 🏁 Chiudi torneo: archivia, resta un torneo vuoto «in attesa», la locandina lo riusa
+    import comando_locandina as CL
+    from datetime import date as D
+    from cmd_tornei import chiusura_automatica
+    c = db_connect()
+    CL._crea_tabella(c)
+    assert L.iscrivi_coppia(c, ADMIN, None, "Zed-Yan", admin=True).ok
+    chiuso_id = c.execute("SELECT id FROM tornei WHERE chiuso = 0").fetchone()[0]
+    c.execute("INSERT INTO locandine (didascalia, stato, creato_il, nome_torneo, ripeti, torneo_ref, prossimo_repost) "
+              "VALUES ('x', 'pubblicata', '2026-12-01', 'T5', 1, ?, '2026-12-31T10:00')", (chiuso_id,))
+    c.commit()
+    _, r = await az(azione="chiudi_torneo")
+    assert r["ok"] and "chiuso e archiviato (1 coppia)" in r["testo"] and "fermate" in r["testo"], r
+    c = db_connect()
+    assert c.execute("SELECT ripeti FROM locandine WHERE torneo_ref = ?", (chiuso_id,)).fetchone()[0] == 0
+    s = await stato()
+    assert s["attivo"]["in_attesa"] and s["attivo"]["squadre"] == [] and not s["attivo"]["aperte"], s["attivo"]
+    assert s["podio_proposto"] == chiuso_id
+    assert all(t["id"] != s["attivo"]["id"] for t in s["storico"]["tornei"])   # il vuoto non sta nello storico
+    _, r = await az(azione="chiudi_torneo")
+    assert not r["ok"] and "già in attesa" in r["errore"], r
+    assert not L.iscrivi_coppia(c, UTENTE, None, "Uno-Due", admin=False).ok   # iscrizioni chiuse
+    attesa = s["attivo"]["id"]
+    # la locandina che apre un torneo riusa quello in attesa (stesso id, niente vuoti nello storico)
+    c.execute("INSERT INTO locandine (didascalia, stato, creato_il, nome_torneo, data_torneo, nuovo_torneo) "
+              "VALUES ('y', 'bozza', '2026-12-12', 'Venerdì 18/12', '2026-12-18', 1)")
+    lid = c.execute("SELECT MAX(id) FROM locandine").fetchone()[0]
+    c.commit()
+    assert "apro 'Venerdì 18/12'" in CL._piano_torneo(c, lid)[1] and "archivio" not in CL._piano_torneo(c, lid)[1]
+    assert CL._cambia_torneo(c, lid).startswith("🏆 Aperto")
+    row = c.execute("SELECT id, nome, chiuso, in_attesa FROM tornei WHERE chiuso = 0").fetchone()
+    assert row == (attesa, "Venerdì 18/12", 0, 0), row
+    assert L.in_attesa(c, attesa) is False and (await stato())["attivo"]["aperte"]
+    # anche /torneo riusa il torneo in attesa
+    assert L.chiudi_torneo_attivo(c).ok
+    attesa2 = c.execute("SELECT id FROM tornei WHERE chiuso = 0").fetchone()[0]
+    assert L.apri_nuovo_torneo(c, "Prova /torneo").ok
+    assert c.execute("SELECT id, in_attesa FROM tornei WHERE chiuso = 0").fetchone() == (attesa2, 0)
+    # chiusura automatica del sabato: solo se la data del torneo è passata
+    c.execute("UPDATE tornei SET data_torneo = '2026-12-18' WHERE id = ?", (attesa2,))
+    c.commit()
+    assert L.da_chiudere_in_automatico(c, D(2026, 12, 18)) is None          # è oggi: non si chiude
+    assert L.da_chiudere_in_automatico(c, D(2026, 12, 19)) == (attesa2, "Prova /torneo")
+    c.execute("UPDATE tornei SET data_torneo = NULL WHERE id = ?", (attesa2,))
+    c.commit()
+    assert L.da_chiudere_in_automatico(c, D(2026, 12, 19)) is None          # senza data e vuoto: niente
+    assert L.iscrivi_coppia(c, ADMIN, None, "Qui-Quo", admin=True).ok
+    assert "NON chiuso" in L.da_chiudere_in_automatico(c, D(2026, 12, 19))  # senza data: avviso all'admin
+    c.execute("UPDATE tornei SET data_torneo = '2020-01-03' WHERE id = ?", (attesa2,))   # data passata
+    c.commit()
+    ctx = type("C", (), {"bot": bot, "job_queue": None})()
+    n_inv = len(bot.inviati)
+    await chiusura_automatica(ctx)
+    assert db_connect().execute("SELECT chiuso FROM tornei WHERE id = ?", (attesa2,)).fetchone()[0] == 1
+    assert "chiuso in automatico" in bot.inviati[-1][2] and len(bot.inviati) > n_inv
+    await chiusura_automatica(ctx)   # già in attesa: non manda niente
+    assert len(bot.inviati) == n_inv + len(__import__("config").ADMIN_IDS)
+
     await cli.close()
     print("test_pannello: tutto OK")
 

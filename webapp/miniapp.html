@@ -712,6 +712,10 @@ function vTornei(){
 }
 function vPAttivo(){
   const a = P.attivo, n = a.squadre.length, L = P.limiti;
+  if (a.in_attesa && !n) return `<section><h2>⏸ Nessun torneo attivo</h2><div class="card">
+    <p style="margin:0">Il torneo precedente è chiuso e archiviato. Iscrizioni chiuse.</p>
+    <p class="muted" style="margin:6px 0 0">Si riparte con la prossima locandina (Tornei → Locandina), che apre il torneo nuovo.</p>
+  </div></section>`;
   let h = `<section><h2>#${a.id} ${esc(a.nome)}</h2><div class="card">
     <div class="row"><span>Iscritte</span><b>${n}/${a.max}</b></div>
     <div class="row"><span>Iscrizioni</span><div class="seg" style="width:180px"><button class="${a.aperte?"on":""}" onclick="pAz({azione:'iscrizioni',aperte:true})">Aperte</button><button class="${a.aperte?"":"on"}" onclick="pAz({azione:'iscrizioni',aperte:false})">Chiuse</button></div></div>
@@ -727,7 +731,15 @@ function vPAttivo(){
   h += `<section><h2>Coppie iscritte (${n})</h2><div class="card">${a.squadre.map((c,i)=>`<div class="row"><span>${i+1}. ${esc(c)}${pCampanelle(c)}</span><span style="display:flex;gap:6px"><button class="b" onclick="pApriRinomina(${i+1})">✏️</button><button class="b red" onclick="pRimuovi(${jsq(c)})">🗑</button></span></div>`).join("") || '<span class="muted">Nessuna coppia</span>'}</div>
     ${n ? '<p class="muted" style="margin:0 6px 8px">🔔 avvisato in privato quando gioca · 🔕 collegato ma non ha premuto Avvia · ⚪ nessun /sonoio · 📝🔔 avvisato chi l\'ha iscritta</p>' : ""}
     <button class="b big" onclick="pAz({azione:'esporta'})" ${n?"":"disabled"}>📄 Elenco in Word nella chat col bot</button></section>`;
+  h += `<section><button class="b red big" onclick="pChiudiTorneo()">🏁 Chiudi torneo</button>
+    <p class="muted" style="margin:6px 6px 0">Archivia il torneo e chiude le iscrizioni, senza aprirne uno nuovo: lo apre la prossima locandina. Si chiude anche da solo il sabato alle 05:00, se la sua data è passata.</p></section>`;
   return h;
+}
+async function pChiudiTorneo(){
+  const a = P.attivo;
+  if (!await chiedi(`Chiudere il torneo #${a.id} «${a.nome}»?\nViene archiviato (${a.squadre.length} coppie), le iscrizioni si chiudono e la locandina smette di ripubblicarsi. Lista e locandina restano nel gruppo.`)) return;
+  pod.tid = null;   // il torneo da proporre per il podio va ricalcolato
+  await pAz({azione:"chiudi_torneo"});
 }
 function pCampanelle(c){   // chi riceve le chiamate in privato (avvisi_privati.copertura)
   const x = (P.chiamate || {})[c];

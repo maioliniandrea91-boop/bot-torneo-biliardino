@@ -72,7 +72,8 @@ def stato_pannello(conn, pagina: int = 1, cerca: str = "") -> dict:
     return {
         "attivo": {"id": tid, "nome": nome, "squadre": squadre, "max": massimo,
                    "aperte": iscrizioni_aperte(conn), "soglia": comando_locandina.get_soglia(conn),
-                   "conferma": L.riga_conferma(conn, len(squadre), massimo)},
+                   "conferma": L.riga_conferma(conn, len(squadre), massimo),
+                   "in_attesa": L.in_attesa(conn, tid)},
         "giocatori": giocatori,
         "storico": L.pagina_tornei(conn, pagina),
         "storico_ricerca": statistiche.tornei_giocatore(conn, cerca) if cerca.strip() else None,
@@ -154,6 +155,13 @@ async def h_azione(req):
         if not esito.ok:
             return _json(False, esito.testo)
         return _json(True, esito.testo, avviso=await _lista_nel_gruppo(req, conn, esito.testo))
+
+    if az == "chiudi_torneo":
+        esito = L.chiudi_torneo_attivo(conn)
+        if not esito.ok:
+            return _json(False, esito.testo)
+        fermate = comando_locandina.ferma_repost_torneo(conn, req.app.get("jq"), esito.dati["torneo_id"])
+        return _json(True, esito.testo + ("\n🔁 Ripubblicazioni della locandina fermate." if fermate else ""))
 
     if az == "iscrizioni":
         aperte = bool(d.get("aperte"))
