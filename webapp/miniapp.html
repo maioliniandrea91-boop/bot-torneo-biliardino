@@ -70,6 +70,7 @@ tr+tr td{border-top:1px solid var(--line)}
 .seg{display:flex;background:var(--bg2);border-radius:10px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:none;padding:8px 4px;border-radius:8px;font:600 13px inherit;font-family:inherit;color:var(--tx)}
 .seg button.on{background:var(--bg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.seg5 button{font-size:12px;padding:8px 2px}
 select{font:inherit;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--tx);max-width:100%}
 .muted{color:var(--hint);font-size:13px}
 /* pannello Tornei */
@@ -706,9 +707,9 @@ async function pAz(dati, chiudi){
 const datalistGiocatori = () => `<datalist id="dlG">${(P.giocatori||[]).map(g=>`<option value="${esc(g)}">`).join("")}</datalist>`;
 function vTornei(){
   if (!P) return '<div class="empty">Caricamento…</div>';
-  let h = `<section><div class="seg">${[["attivo","Attivo"],["storico","Storico"],["podio","Podio"],["locandina","Locandina"]].map(([k,n])=>`<button class="${pSub===k?"on":""}" onclick="pSub='${k}';render();if(pSub==='locandina')caricaLocandina()">${n}</button>`).join("")}</div></section>`;
+  let h = `<section><div class="seg seg5">${[["attivo","Attivo"],["storico","Storico"],["podio","Podio"],["locandina","Locandina"],["giocatori","Giocatori"]].map(([k,n])=>`<button class="${pSub===k?"on":""}" onclick="pSub='${k}';render();if(pSub==='locandina')caricaLocandina();if(pSub==='giocatori')caricaGiocatori()">${n}</button>`).join("")}</div></section>`;
   h += datalistGiocatori();
-  return h + ({attivo:vPAttivo, storico:vPStorico, podio:vPPodio, locandina:vPLocandina})[pSub]();
+  return h + ({attivo:vPAttivo, storico:vPStorico, podio:vPPodio, locandina:vPLocandina, giocatori:vPGiocatori})[pSub]();
 }
 function vPAttivo(){
   const a = P.attivo, n = a.squadre.length, L = P.limiti;
@@ -1009,6 +1010,139 @@ function pApriRinomina(pos){
   apriFoglio(`<div class="muted">Coppia n° ${pos}</div><div style="font-weight:700;margin:4px 0 10px">Rinomina ${esc(nome)}</div>$
     <div class="duo"><input class="t" list="dlG" value="${esc(bozza.g1)}" oninput="bozza.g1=this.value" autocomplete="off"><input class="t" list="dlG" value="${esc(bozza.g2)}" oninput="bozza.g2=this.value" autocomplete="off"></div>
     <div class="actions" style="margin-top:12px"><button class="b" onclick="chiudiFoglio()">Annulla</button><button class="b pri" onclick="pAz({azione:'rinomina',pos:bozza.ren,g1:bozza.g1,g2:bozza.g2},true)">Salva</button></div>`);
+}
+/* anagrafica giocatori (sotto-scheda «Giocatori» del pannello Tornei): logica in anagrafica.py */
+let GI = null, giCerca = "", giScheda = null, giUnione = null;
+async function caricaGiocatori(){
+  try{
+    const r = await fetch("/api/pannello/giocatori", {headers:{"X-Init-Data":INIT}});
+    const d = await r.json();
+    if (!r.ok){ toast(d.errore || "Errore", true); return; }
+    GI = d;
+    const scrive = document.activeElement && document.activeElement.id === "giCercaIn";
+    if (tab === "tornei" && pSub === "giocatori" && !foglioAperto) render();
+    if (scrive) { const i = $("#giCercaIn"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+  }catch(e){ toast("Connessione assente", true); }
+}
+async function giAz(dati){
+  try{
+    const r = await fetch("/api/pannello/giocatori", {method:"POST", headers:{"X-Init-Data":INIT,"Content-Type":"application/json"}, body:JSON.stringify(dati)});
+    const d = await r.json();
+    if (!d.ok){ vibra("error"); toast(d.errore || "Errore", true); return d; }
+    if (d.testo){ vibra("success"); toast(d.testo.split("\n")[0]); }
+    return d;
+  }catch(e){ toast("Connessione assente", true); return null; }
+}
+const giNumeri = g => `${g.sfide} ${g.sfide===1?"sfida":"sfide"} · ${g.tornei} ${g.tornei===1?"torneo":"tornei"}`;
+const giId = nome => { const n = (nome||"").trim().toLowerCase(); const g = (GI ? GI.giocatori : []).find(x => x.nome.toLowerCase() === n || x.soprannomi.includes(n)); return g ? g.id : null; };
+function vPGiocatori(){
+  if (!GI) return '<div class="empty">Caricamento…</div>';
+  let h = "";
+  if (GI.doppioni.length) h += `<section><h2>Possibili doppioni (${GI.doppioni.length})</h2><div class="card">${GI.doppioni.map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--bg2)">
+      <div><b>${esc(x.doppione.nome)}</b> → <b>${esc(x.giusto.nome)}</b></div>
+      <div class="muted" style="font-size:12px">${esc(x.motivo)} · ${esc(x.doppione.nome)}: ${giNumeri(x.doppione)} · ${esc(x.giusto.nome)}: ${giNumeri(x.giusto)}</div>
+      <div class="actions" style="margin-top:6px"><button class="b pri" onclick="giEsamina(${x.doppione.id},${x.giusto.id})">🔗 Unisci…</button><button class="b" onclick="giDiversi(${x.doppione.id},${x.giusto.id})">👍 Sono diversi</button></div></div>`).join("")}</div>
+    <p class="muted" style="margin:6px 6px 0">Nomi simili che non hanno mai giocato insieme o contro. «Unisci…» mostra prima cosa si sposta.</p></section>`;
+  const q = giCerca.trim().toLowerCase();
+  const lista = GI.giocatori.filter(g => !q || g.nome.toLowerCase().includes(q) || g.soprannomi.some(a => a.includes(q)));
+  h += `<section><h2>Anagrafica (${GI.giocatori.length})</h2><div class="card">
+    <div class="duo"><input class="t" id="giCercaIn" placeholder="🔍 Cerca nome o soprannome" value="${esc(giCerca)}" oninput="giCerca=this.value;render();const i=$('#giCercaIn');i.focus();i.setSelectionRange(i.value.length,i.value.length)" autocomplete="off">${giCerca ? `<button class="b" onclick="giCerca='';render()">✕</button>` : ""}</div>
+    ${lista.map(g => `<div class="row" style="cursor:pointer" onclick="giApri(${g.id})"><span><b>${esc(g.nome)}</b>${g.collegato ? " 🔗" : ""}${g.soprannomi.length ? `<br><span class="muted" style="font-size:12px">anche: ${esc(g.soprannomi.join(", "))}</span>` : ""}</span><span class="muted" style="font-size:12px;text-align:right">${giNumeri(g)} ›</span></div>`).join("") || '<p class="muted">Nessun giocatore.</p>'}
+  </div><p class="muted" style="margin:6px 6px 0">🔗 collegato con /sonoio. Tocca un giocatore per rinominarlo, unirlo, gestire i soprannomi.</p></section>`;
+  return h;
+}
+async function giDiversi(a, b){ const d = await giAz({azione:"non_doppioni", a, b}); if (d && d.ok) caricaGiocatori(); }
+async function giApri(id){
+  const d = await giAz({azione:"scheda", id});
+  if (!d || !d.ok) return;
+  giScheda = d.scheda; giDisegnaScheda();
+}
+function giDisegnaScheda(){
+  const g = giScheda, s = g.sfide, m = ["🥇","🥈","🥉"];
+  const altri = GI.giocatori.filter(x => x.id !== g.id);
+  apriFoglio(`<div class="muted">Giocatore n° ${g.id}${g.creato_il ? ` · in anagrafica dal ${esc(g.creato_il.split("-").reverse().join("/"))}` : ""}</div>
+    <div style="font-weight:700;font-size:18px;margin:4px 0 8px">${esc(g.nome)}</div>
+    <div class="card" style="margin:0 0 10px">
+      <div class="row"><span>Sfide</span><b>${s.n} · V ${s.v} · P ${s.p}${s.pari ? ` · = ${s.pari}` : ""}</b></div>
+      <div class="row"><span>Elo ${g.elo ? g.elo.anno : ""}</span><b>${g.elo ? `${g.elo.elo} (${g.elo.g} partite, ${g.elo.perc}%)` : "—"}</b></div>
+      <div class="row"><span>Tornei</span><b>${g.n_tornei} · 🥇 ${g.medaglie[0]} 🥈 ${g.medaglie[1]} 🥉 ${g.medaglie[2]}</b></div>
+      <div class="row"><span>Telegram</span><b>${g.collegato ? (g.chiamate === true ? "🔗 collegato · 🔔" : g.chiamate === false ? "🔗 collegato · 🔕" : "🔗 collegato") : "⚪ nessun /sonoio"}</b></div>
+    </div>
+    ${g.tornei.length ? `<details style="margin-bottom:10px"><summary class="muted">Tornei giocati (${g.n_tornei})</summary>${g.tornei.slice(0,15).map(t => `<div class="row"><span>#${t.id} ${esc(t.nome)}<br><span class="muted" style="font-size:12px">con ${esc(t.compagno)}</span></span><span>${t.pos !== null ? m[t.pos] : ""}</span></div>`).join("")}</details>` : ""}
+    <h2>Nome</h2>
+    <div class="duo"><input class="t" id="giNome" value="${esc(g.nome)}" autocomplete="off"><button class="b pri" onclick="giRinomina()">Salva</button></div>
+    <p class="muted" style="margin:4px 2px 10px">Cambia il nome anche nelle coppie di tutti i tornei e nei podi. Il vecchio resta come soprannome.</p>
+    <h2>Soprannomi</h2>
+    <div>${g.soprannomi.map(a => `<span class="pill" style="display:inline-flex;gap:6px;align-items:center;margin:0 6px 6px 0">${esc(a)}<a onclick="giTogliSopr(${jsq(a)})" style="cursor:pointer">✕</a></span>`).join("") || '<span class="muted">Nessuno</span>'}</div>
+    <div class="duo" style="margin-top:6px"><input class="t" id="giSopr" placeholder="Nuovo soprannome" autocomplete="off"><button class="b" onclick="giAggSopr()">➕</button></div>
+    <h2 style="margin-top:12px">Unisci</h2>
+    <datalist id="dlGi">${altri.map(x => `<option value="${esc(x.nome)}">`).join("")}</datalist>
+    <div class="duo"><input class="t" id="giCon" list="dlGi" placeholder="È la stessa persona di…" autocomplete="off"><button class="b" onclick="giUnisciDa()">🔗</button></div>
+    <p class="muted" style="margin:4px 2px 10px">«${esc(g.nome)}» sparisce e tutto passa all'altro (sfide, tornei, podi, soprannomi). Prima vedi l'anteprima.</p>
+    ${s.n === 0 && g.n_tornei === 0 ? `<button class="b red big" onclick="giElimina()">🗑 Elimina (nessuna sfida né torneo)</button>` : ""}
+    <button class="b big" style="margin-top:6px" onclick="chiudiFoglio()">Chiudi</button>`);
+}
+async function giDopo(d){   // dopo una modifica: ricarico elenco (e pannello: nomi delle coppie) e la scheda
+  await caricaGiocatori(); caricaPannello();
+  if (giScheda && GI.giocatori.some(x => x.id === giScheda.id)) { const r = await giAz({azione:"scheda", id:giScheda.id}); if (r && r.ok){ giScheda = r.scheda; giDisegnaScheda(); return; } }
+  chiudiFoglio();
+}
+async function giRinomina(){
+  const nome = $("#giNome").value.trim();
+  if (!nome || nome === giScheda.nome) return;
+  const d = await giAz({azione:"rinomina", id:giScheda.id, nome});
+  if (d && d.ok) return giDopo(d);
+  if (d && d.unisci_con && await chiedi(`«${d.unisci_con.nome}» esiste già. È la stessa persona? Vedi l'anteprima dell'unione.`)) giEsamina(giScheda.id, d.unisci_con.id);
+}
+async function giAggSopr(){
+  const sopr = $("#giSopr").value.trim();
+  if (!sopr) return;
+  const d = await giAz({azione:"soprannome_piu", id:giScheda.id, soprannome:sopr});
+  if (d && d.ok) return giDopo(d);
+  if (d && d.unisci_con && await chiedi(`«${d.unisci_con.nome}» è già un giocatore. È la stessa persona? Vedi l'anteprima dell'unione.`)) giEsamina(d.unisci_con.id, giScheda.id);
+}
+async function giTogliSopr(a){
+  if (!await chiedi(`Tolgo il soprannome «${a}» da ${giScheda.nome}?\nTornei o podi scritti con quel nome non verranno più contati a lui.`)) return;
+  const d = await giAz({azione:"soprannome_meno", id:giScheda.id, soprannome:a});
+  if (d && d.ok) giDopo(d);
+}
+async function giElimina(){
+  if (!await chiedi(`Elimino «${giScheda.nome}» dall'anagrafica?`)) return;
+  const d = await giAz({azione:"elimina", id:giScheda.id});
+  if (d && d.ok){ giScheda = null; await caricaGiocatori(); chiudiFoglio(); }
+}
+function giUnisciDa(){
+  const id = giId($("#giCon").value);
+  if (!id) { toast("Scegli un giocatore dall'elenco", true); return; }
+  if (id === giScheda.id) { toast("È lo stesso giocatore", true); return; }
+  giEsamina(giScheda.id, id);
+}
+async function giEsamina(doppione, giusto){
+  const d = await giAz({azione:"esamina_unione", doppione, giusto});
+  if (!d || !d.ok) return;
+  giUnione = d.esame; const e = giUnione, bloccata = e.conflitti.length > 0;
+  apriFoglio(`<div class="muted">Anteprima unione</div>
+    <div style="font-weight:700;font-size:18px;margin:4px 0 2px">${esc(e.doppione.nome)} → ${esc(e.giusto.nome)}</div>
+    <p class="muted" style="margin:0 0 10px">Resta «${esc(e.giusto.nome)}»; «${esc(e.doppione.nome)}» diventa un suo soprannome.</p>
+    <div class="card" style="margin:0 0 10px">
+      <div class="row"><span>Sfide spostate</span><b>${e.sfide}</b></div>
+      <div class="row"><span>Coppie corrette nei tornei</span><b>${e.coppie}</b></div>
+      <div class="row"><span>Podi corretti</span><b>${e.podi}</b></div>
+      ${e.doppione.soprannomi.length ? `<div class="row"><span>Soprannomi che passano</span><b>${esc(e.doppione.soprannomi.join(", "))}</b></div>` : ""}
+      ${e.esempi.length ? `<div class="muted" style="font-size:12px;margin-top:6px">${e.esempi.map(esc).join("<br>")}</div>` : ""}
+    </div>
+    ${e.avvisi.map(a => `<p class="muted" style="margin:0 2px 6px">ℹ️ ${esc(a)}</p>`).join("")}
+    ${e.conflitti.map(c => `<p style="margin:0 2px 6px;color:var(--red,#d33)">⛔ ${esc(c)}</p>`).join("")}
+    <div class="actions" style="margin-top:12px"><button class="b" onclick="giEsamina(${e.giusto.id},${e.doppione.id})">⇄ Inverti</button><button class="b" onclick="chiudiFoglio()">Annulla</button><button class="b pri" ${bloccata ? "disabled" : ""} onclick="giUnisci()">🔗 Unisci</button></div>
+    <p class="muted" style="margin:8px 2px 0">L'unione non si può annullare dal pannello.</p>`);
+}
+async function giUnisci(){
+  const e = giUnione;
+  if (!await chiedi(`Confermi: «${e.doppione.nome}» unito a «${e.giusto.nome}»?`)) return;
+  const d = await giAz({azione:"unisci", doppione:e.doppione.id, giusto:e.giusto.id});
+  if (!d || !d.ok) return;
+  if (giScheda && giScheda.id === e.doppione.id) giScheda = {id: e.giusto.id};
+  giDopo(d);
 }
 function pRicerca(v, subito){ pCerca = v; clearTimeout(pCercaT); pCercaT = setTimeout(caricaPannello, subito ? 0 : 400); }
 function vPStorico(){

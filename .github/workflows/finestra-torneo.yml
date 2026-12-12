@@ -48,3 +48,5 @@ jobs:
         run: python test_iscrizione.py
       - name: Test riprove se Telegram non risponde
         run: python test_riprova.py
+      - name: Test anagrafica giocatori (Mini App)
+        run: python test_anagrafica.py

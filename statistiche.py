@@ -860,36 +860,53 @@ def _due_nomi(context):
     return parti if len(parti) == 2 and all(parti) else None
 
 
+async def _lista_dopo_anagrafica(context, conn, esito):
+    """Nome cambiato nella lista del torneo attivo: la correggo in silenzio nel gruppo."""
+    if not esito.dati.get("lista_attiva"):
+        return
+    try:
+        from chat_telegram import aggiorna_lista_gruppo
+        from database import chat_gruppo_registrato
+        gruppo = chat_gruppo_registrato(conn)
+        if gruppo is not None:
+            await aggiorna_lista_gruppo(context.bot, conn, gruppo)
+    except Exception:
+        pass
+
+
 async def rinominagiocatore(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Stessa logica della sotto-scheda «Giocatori» (anagrafica.rinomina): corregge anche tornei e podi."""
+    import anagrafica
     if not _is_admin(update.effective_user.id):
         await _rispondi(update, context, "Comando riservato agli admin.")
         return
     conn = _conn()
+    anagrafica.crea_tabelle(conn)
     nomi = _due_nomi(context)
     if not nomi:
         await _rispondi(update, context, "Uso: /rinominagiocatore Vecchio | Nuovo")
         return
-    vecchio, nuovo = nomi[0], pulisci_nome(nomi[1])
-    g = cerca_giocatore(conn, vecchio)
+    g = cerca_giocatore(conn, nomi[0])
     if not g:
-        await _rispondi(update, context, f"Giocatore «{vecchio}» non trovato. Vedi /giocatori")
+        await _rispondi(update, context, f"Giocatore «{nomi[0]}» non trovato. Vedi /giocatori")
         return
-    altro = cerca_giocatore(conn, nuovo)
-    if altro and altro[0] != g[0]:
-        await _rispondi(update, context, f"«{nuovo}» esiste già: se sono la stessa persona usa /unisci {vecchio} | {nuovo}")
+    esito = anagrafica.rinomina(conn, g[0], nomi[1])
+    if not esito.ok and esito.dati.get("unisci_con"):
+        await _rispondi(update, context, f"«{pulisci_nome(nomi[1])}» esiste già: se sono la stessa persona "
+                        f"usa /unisci {nomi[0]} | {nomi[1]}")
         return
-    conn.execute("UPDATE giocatori SET nome = ? WHERE id = ?", (nuovo, g[0]))
-    # il vecchio nome resta come soprannome: i podi già scritti continuano a contare
-    conn.execute("INSERT OR IGNORE INTO giocatori_alias (alias, giocatore_id) VALUES (?, ?)", (nuovo.lower(), g[0]))
-    conn.commit()
-    await _rispondi(update, context, f"✏️ «{g[1]}» ora si chiama «{nuovo}».")
+    await _rispondi(update, context, esito.testo)
+    await _lista_dopo_anagrafica(context, conn, esito)
 
 
 async def unisci(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Stessa logica della sotto-scheda «Giocatori» (anagrafica.unisci)."""
+    import anagrafica
     if not _is_admin(update.effective_user.id):
         await _rispondi(update, context, "Comando riservato agli admin.")
         return
     conn = _conn()
+    anagrafica.crea_tabelle(conn)
     nomi = _due_nomi(context)
     if not nomi:
         await _rispondi(update, context, "Uso: /unisci Doppione | Giusto  (es. /unisci Marchino | Marco)")
@@ -899,31 +916,16 @@ async def unisci(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _rispondi(update, context, f"Giocatore «{nomi[1]}» non trovato. Vedi /giocatori")
         return
     doppione = cerca_giocatore(conn, nomi[0])
-    if doppione and doppione[0] == giusto[0]:
-        await _rispondi(update, context, "Sono già lo stesso giocatore.")
-        return
-    if doppione:
-        did, gid = doppione[0], giusto[0]
-        # stessa persona nella stessa sfida = dato incoerente: blocco
-        conflitto = conn.execute(
-            "SELECT id FROM sfide WHERE annullata = 0 AND ? IN (a1,a2,b1,b2) AND ? IN (a1,a2,b1,b2)",
-            (did, gid)).fetchone()
-        if conflitto:
-            await _rispondi(update, context, f"Non posso: sono entrambi nella sfida n° {conflitto[0]}. Annullala o correggila prima.")
-            return
-        for col in ("a1", "a2", "b1", "b2"):
-            conn.execute(f"UPDATE sfide SET {col} = ? WHERE {col} = ?", (gid, did))
-        conn.execute("UPDATE giocatori_alias SET giocatore_id = ? WHERE giocatore_id = ?", (gid, did))
-        # account Telegram del doppione: passa al giusto se questo non ne ha già uno
-        conn.execute("UPDATE OR IGNORE giocatori_telegram SET giocatore_id = ? WHERE giocatore_id = ?", (gid, did))
-        conn.execute("DELETE FROM giocatori_telegram WHERE giocatore_id = ?", (did,))
-        conn.execute("DELETE FROM giocatori WHERE id = ?", (did,))
-    else:
+    if not doppione:
         # nome mai registrato (es. scritto solo in un vecchio podio): diventa soprannome
         conn.execute("INSERT OR REPLACE INTO giocatori_alias (alias, giocatore_id) VALUES (?, ?)",
                      (pulisci_nome(nomi[0]).lower(), giusto[0]))
-    conn.commit()
-    await _rispondi(update, context, f"🔗 «{nomi[0]}» unito a «{giusto[1]}».")
+        conn.commit()
+        await _rispondi(update, context, f"🔗 «{nomi[0]}» unito a «{giusto[1]}».")
+        return
+    esito = anagrafica.unisci(conn, doppione[0], giusto[0])
+    await _rispondi(update, context, esito.testo)
+    await _lista_dopo_anagrafica(context, conn, esito)
 
 
 async def toglisoprannome(update: Update, context: ContextTypes.DEFAULT_TYPE):

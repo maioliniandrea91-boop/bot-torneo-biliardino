@@ -1187,6 +1187,7 @@ async def _errori_server(req, handler):
 
 def crea_web_app(bot=None, jq=None) -> web.Application:
     import pannello   # qui e non in testa: pannello legge config (serve BOT_TOKEN)
+    import anagrafica_app
     import locandina_app
     import sfide_app
     import iscrizione_app
@@ -1200,6 +1201,7 @@ def crea_web_app(bot=None, jq=None) -> web.Application:
     app.router.add_post("/api/azione", h_azione)
     pannello.aggiungi_rotte(app, _utente, lambda uid: _is_admin(uid), _conn)   # pannello admin «Tornei»
     locandina_app.aggiungi_rotte(app)   # sotto-scheda «Locandina» del pannello Tornei
+    anagrafica_app.aggiungi_rotte(app)   # sotto-scheda «Giocatori» del pannello Tornei
     sfide_app.aggiungi_rotte(app, _utente, lambda uid: _is_admin(uid), _conn, _admin_ids)   # scheda «Sfide», per tutti
     iscrizione_app.aggiungi_rotte(app, _utente, lambda uid: _is_admin(uid), _conn)   # scheda «Iscrizione», per tutti
     app.router.add_static("/static/", CARTELLA_WEB)          # mascotte ridotta
