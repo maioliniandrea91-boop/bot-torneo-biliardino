@@ -343,6 +343,22 @@ async def main():
     await chiusura_automatica(ctx)   # già in attesa: non manda niente
     assert len(bot.inviati) == n_inv + len(__import__("config").ADMIN_IDS)
 
+    # ---- app tornei a metà (gironi): chiede conferma, con forza chiude lo stesso
+    import json as J
+    c = db_connect()
+    assert L.apri_nuovo_torneo(c, "Torneo a metà").ok
+    meta = c.execute("SELECT id FROM tornei WHERE chiuso = 0").fetchone()[0]
+    c.execute("INSERT OR REPLACE INTO app_tornei (torneo_id, stato) VALUES (?, ?)", (meta, J.dumps({"fase": "gironi"})))
+    c.commit()
+    _, r = await az(azione="chiudi_torneo")
+    assert not r["ok"] and r["conferma"] and "non compilate" in r["errore"], r
+    assert db_connect().execute("SELECT chiuso FROM tornei WHERE id = ?", (meta,)).fetchone()[0] == 0
+    _, r = await az(azione="chiudi_torneo", forza=True)
+    assert r["ok"] and r["torneo_id"] == meta and "chiuso lo stesso" in r["testo"], r
+    st = J.loads(db_connect().execute("SELECT stato FROM app_tornei WHERE torneo_id = ?", (meta,)).fetchone()[0])
+    assert st["fase"] == "chiuso" and st["chiuso_a_meta"] == "gironi", st
+    assert "in corso nell'app" not in (L.blocco_riordino(db_connect(), DT(2026, 12, 15, 12)) or "")
+
     await cli.close()
     print("test_pannello: tutto OK")
 

@@ -369,15 +369,26 @@ def _fase_app(conn, torneo_id: int) -> str | None:
         return None
 
 
-def chiudi_torneo_attivo(conn) -> Esito:
+def chiudi_torneo_attivo(conn, forza: bool = False) -> Esito:
     """Archivia il torneo attivo senza aprirne uno nuovo: resta un torneo vuoto «in attesa»
-    con iscrizioni chiuse, che la prossima locandina (o /torneo) riusa."""
+    con iscrizioni chiuse, che la prossima locandina (o /torneo) riusa.
+    App tornei a metà (gironi/KO): senza forza chiede conferma (dati["conferma"]); con forza
+    chiude lo stesso (es. torneo finito su un'altra app) e segna l'app come «chiuso_a_meta»."""
     tid, nome = get_torneo_attivo(conn)
     if in_attesa(conn, tid):
         return _errore("Nessun torneo da chiudere: si è già in attesa della prossima locandina.")
-    if _fase_app(conn, tid) in ("gironi", "ko"):
-        return _errore("Il torneo è in corso nell'app (gironi o fase finale): chiudilo a partite finite.")
+    fase = _fase_app(conn, tid)
+    if fase in ("gironi", "ko") and not forza:
+        dove = "nei gironi" if fase == "gironi" else "nella fase finale"
+        return Esito(False, f"⚠️ Nell'app il torneo è ancora {dove}, con partite non compilate.\n"
+                            "Se lo chiudi ora, le partite mancanti restano non giocate e l'app non lo riprende più "
+                            "(il podio lo inserisci tu).", {"conferma": True})
     n = conta_squadre(conn, tid)
+    if fase in ("gironi", "ko"):   # stato dell'app chiuso: non blocca più il riordino dei numeri
+        row = conn.execute("SELECT stato FROM app_tornei WHERE torneo_id = ?", (tid,)).fetchone()
+        st = json.loads(row[0])
+        st["fase"], st["chiuso_a_meta"] = "chiuso", fase
+        conn.execute("UPDATE app_tornei SET stato = ? WHERE torneo_id = ?", (json.dumps(st), tid))
     conn.execute("UPDATE tornei SET chiuso = 1 WHERE id = ?", (tid,))
     conn.execute("INSERT INTO tornei (nome, creato_il, chiuso, in_attesa) VALUES (?, ?, 0, 1)",
                  (NOME_IN_ATTESA, datetime.now().isoformat()))
@@ -385,7 +396,9 @@ def chiudi_torneo_attivo(conn) -> Esito:
                  "ON CONFLICT(chiave) DO UPDATE SET valore = '0'")
     conn.commit()
     return Esito(True, f"🏁 Torneo #{tid} «{nome}» chiuso e archiviato ({n} {'coppia' if n == 1 else 'coppie'}).\n"
-                       "Iscrizioni chiuse fino alla prossima locandina.", {"torneo_id": tid, "nome": nome})
+                       "Iscrizioni chiuse fino alla prossima locandina."
+                       + ("\nℹ️ Partite dell'app non finite: chiuso lo stesso." if fase in ("gironi", "ko") else ""),
+                 {"torneo_id": tid, "nome": nome})
 
 
 def da_chiudere_in_automatico(conn, oggi) -> tuple[int, str] | str | None:

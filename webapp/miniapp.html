@@ -738,8 +738,27 @@ function vPAttivo(){
 async function pChiudiTorneo(){
   const a = P.attivo;
   if (!await chiedi(`Chiudere il torneo #${a.id} «${a.nome}»?\nViene archiviato (${a.squadre.length} coppie), le iscrizioni si chiudono e la locandina smette di ripubblicarsi. Lista e locandina restano nel gruppo.`)) return;
+  const invia = async forza => {
+    const r = await fetch("/api/pannello", {method:"POST", headers:{"X-Init-Data":INIT,"Content-Type":"application/json"}, body:JSON.stringify({azione:"chiudi_torneo", forza})});
+    return r.json();
+  };
+  let d;
+  try{
+    d = await invia(false);
+    // app tornei a metà (partite non compilate): avviso e conferma, poi chiude lo stesso
+    if (!d.ok && d.conferma) {
+      if (!await chiedi(d.errore + "\n\nChiudo lo stesso?")) return;
+      d = await invia(true);
+    }
+  }catch(e){ toast("Connessione assente", true); return; }
+  if (!d.ok){ vibra("error"); toast(d.errore || "Errore", true); return; }
+  vibra("success"); toast(d.testo.split("\n")[0]);
   pod.tid = null;   // il torneo da proporre per il podio va ricalcolato
-  await pAz({azione:"chiudi_torneo"});
+  await caricaPannello();
+  // podio subito, sul torneo appena chiuso
+  if (await chiedi(`Inserisci adesso il podio di «${a.nome}»?`)) {
+    pSub = "podio"; await scegliTorneoPodio(d.torneo_id, true); window.scrollTo(0, 0);
+  }
 }
 function pCampanelle(c){   // chi riceve le chiamate in privato (avvisi_privati.copertura)
   const x = (P.chiamate || {})[c];

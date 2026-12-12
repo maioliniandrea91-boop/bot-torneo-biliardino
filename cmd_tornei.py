@@ -233,9 +233,11 @@ async def chiusura_automatica(context: ContextTypes.DEFAULT_TYPE):
         esito = L.chiudi_torneo_attivo(conn)
         if esito.ok:
             comando_locandina.ferma_repost_torneo(conn, context.job_queue, esito.dati["torneo_id"])
-            testo = esito.testo.replace("chiuso e archiviato", "chiuso in automatico e archiviato", 1)
+            testo = (esito.testo.replace("chiuso e archiviato", "chiuso in automatico e archiviato", 1)
+                     + "\n🏆 Podio da inserire? Tornei → Podio.")
         else:
-            testo = f"🏁 Chiusura automatica non fatta: {esito.testo}"
+            testo = (f"🏁 Chiusura automatica non fatta.\n{esito.testo}\n"
+                     "Se è finito (anche su un'altra app) chiudilo dal pannello: Tornei → Attivo → 🏁 Chiudi torneo.")
     for admin in ADMIN_IDS:
         try:
             await context.bot.send_message(chat_id=admin, text=testo)

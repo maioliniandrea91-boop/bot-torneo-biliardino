@@ -157,11 +157,12 @@ async def h_azione(req):
         return _json(True, esito.testo, avviso=await _lista_nel_gruppo(req, conn, esito.testo))
 
     if az == "chiudi_torneo":
-        esito = L.chiudi_torneo_attivo(conn)
-        if not esito.ok:
-            return _json(False, esito.testo)
+        esito = L.chiudi_torneo_attivo(conn, forza=bool(d.get("forza")))
+        if not esito.ok:   # conferma=True: app tornei a metà, la Mini App chiede se chiudere lo stesso
+            return _json(False, esito.testo, conferma=bool(esito.dati.get("conferma")))
         fermate = comando_locandina.ferma_repost_torneo(conn, req.app.get("jq"), esito.dati["torneo_id"])
-        return _json(True, esito.testo + ("\n🔁 Ripubblicazioni della locandina fermate." if fermate else ""))
+        return _json(True, esito.testo + ("\n🔁 Ripubblicazioni della locandina fermate." if fermate else ""),
+                     torneo_id=esito.dati["torneo_id"])
 
     if az == "iscrizioni":
         aperte = bool(d.get("aperte"))
