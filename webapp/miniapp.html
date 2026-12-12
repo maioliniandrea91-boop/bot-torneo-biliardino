@@ -769,11 +769,32 @@ function pCampanelle(c){   // chi riceve le chiamate in privato (avvisi_privati.
 /* locandina (fase 3): stessa logica di /locandina, copia dell'anteprima anche in chat col bot */
 let LC = null, lcB = null, lcBz = null, lcImg = null, lcStale = false, lcQuando = "", lc48 = false, lcTestoPub = null;
 let lcImgU = null, lcImgUid = null, lcVedi = null, lcImgV = null;   // immagini dell'ultima pubblicata e di una programmata
+let lcFoto = null, lcFotoU = null;   // locandina caricata come foto (es. torneo al Laurus): file scelto dal telefono
 const LC_FORMULE = {rollerball:"Rollerball", volo:"Volo", tradizionale:"Tradizionale"};
 function lcNuovoModulo(){
   const p = LC.predefiniti;
-  lcB = {data:p.data, formule:[], cinque_x:false, ora:p.ora, quota:p.quota, premi:p.premi, max:null, extra:"", nuovo_torneo:true, ripeti:true};
+  const car = !!(lcB && lcB.caricata);   // resta nella modalità scelta (Generata / Carica foto)
+  lcB = {data:p.data, formule:[], cinque_x:false, ora:p.ora, quota:p.quota, premi:p.premi, max:null, extra:"", nuovo_torneo:true, ripeti:true,
+         caricata:car, titolo:"", testo:"", tieni:null};
+  lcTogliFoto();
 }
+function lcTogliFoto(){ if (lcFotoU) URL.revokeObjectURL(lcFotoU); lcFoto = null; lcFotoU = null; }
+function lcModo(car){ if (lcBz) return; lcB.caricata = car; render(); }
+function lcFotoSel(file){
+  lcTogliFoto();
+  if (!file) { render(); return; }
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {   // max 2560 px (limite foto Telegram), JPEG: upload veloce anche col telefono
+    const k = Math.min(1, 2560 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    c.toBlob(b => { lcFoto = b; lcFotoU = URL.createObjectURL(b); lcCambio(); render(); }, "image/jpeg", 0.92);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); render(); toast("Foto non leggibile (formato HEIC?): prova con uno screenshot della locandina", true); };
+  img.src = url;
+}
+function lcB64(blob){ return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(blob); }); }
 async function caricaLocandina(){
   try{
     const r = await fetch("/api/pannello/locandina", {headers:{"X-Init-Data":INIT}});
@@ -814,7 +835,8 @@ async function lcRiempi(id){   // bozza ritrovata riaprendo la Mini App: rimetto
   const d = await lcAz({azione:"modulo", id});
   if (!d || !lcBz || lcBz.id !== id) return;
   const m = d.modulo;
-  Object.assign(lcB, {data:m.data || lcB.data, formule:m.formule, cinque_x:m.cinque_x, ora:m.ora, quota:m.quota, premi:m.premi, max:m.max});
+  Object.assign(lcB, {data:m.data || lcB.data, formule:m.formule, cinque_x:m.cinque_x, ora:m.ora, quota:m.quota, premi:m.premi, max:m.max,
+                      caricata:m.caricata, titolo:m.titolo, testo:m.testo, tieni:m.caricata ? id : null});
   if (tab === "tornei" && pSub === "locandina" && !foglioAperto) render();
 }
 async function lcFile(id){ await lcAz({azione:"file", id}); }
@@ -825,7 +847,8 @@ async function lcModifica(id, stato){
   lcChiudiBozza();
   const m = d.modulo;
   lcB = {data:m.data || LC.predefiniti.data, formule:m.formule, cinque_x:m.cinque_x, ora:m.ora, quota:m.quota, premi:m.premi,
-         max:m.max, extra:m.extra, nuovo_torneo:false, ripeti:m.ripeti, corregge:id, corregge_stato:stato, parziale:m.parziale};
+         max:m.max, extra:m.extra, nuovo_torneo:false, ripeti:m.ripeti, corregge:id, corregge_stato:stato, parziale:m.parziale,
+         caricata:m.caricata, titolo:m.titolo, testo:m.testo, tieni:m.caricata ? id : null};
   if (stato === "pubblicata") lcTestoPub = null;
   render(); window.scrollTo(0, 0);
 }
@@ -870,16 +893,20 @@ function vPLocandina(){
   const corr = b.corregge, corrPub = corr && (b.corregge_stato || (lcBz && lcBz.corregge_stato)) === "pubblicata";
   let h = `<section><h2>${corr ? `✏️ Modifica della n° ${corr} ${corrPub ? "pubblicata" : "programmata"}` : (lcBz ? "Modifica locandina" : "Nuova locandina")}</h2>
     ${corr ? `<p class="muted" style="margin:0 6px 8px">${corrPub ? "Il torneo resta lo stesso (iscritti compresi). Con «Sostituisci» il post vecchio viene tolto e la nuova esce in fondo con la lista e la riga «🔄 Locandina aggiornata»." : "La versione nuova prende il posto di quella programmata."}${b.parziale ? "<br>⚠️ Locandina fatta prima di questa funzione: quota e premi non erano salvati, controllali." : ""}</p>` : ""}
+    ${corr || lcBz ? "" : `<div class="seg" style="margin:0 0 8px"><button class="${b.caricata?"":"on"}" onclick="lcModo(false)">🎨 Generata dal bot</button><button class="${b.caricata?"on":""}" onclick="lcModo(true)">📷 Carica foto</button></div>`}
     <div class="card">
+    ${b.caricata ? `<div class="campo"><label>Locandina (foto dal telefono: galleria, Download, File)</label><div class="actions" style="margin-top:0"><label class="b" style="position:relative;overflow:hidden;cursor:pointer">📷 ${lcFoto || b.tieni ? "Cambia foto" : "Scegli foto"}<input type="file" accept="image/*" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer" onchange="lcFotoSel(this.files[0])"></label>${lcFoto ? `<button class="b red" onclick="lcTogliFoto();render()">Togli</button>` : ""}<span class="muted" style="align-self:center">${lcFoto ? "✓ foto nuova pronta" : (b.tieni ? "✓ tengo la foto già caricata" : "")}</span></div>${lcFotoU ? `<div class="prev-podio" style="margin-top:6px"><img src="${lcFotoU}"></div>` : ""}</div>
+    <div class="row"><span>Nome torneo</span><input class="t" style="width:170px" placeholder="es. Laurus" value="${esc(b.titolo)}" oninput="lcB.titolo=this.value" onchange="lcCambio()"></div>` : ""}
     <div class="row"><span>Data</span><input type="date" class="t" style="width:auto" min="${LC.predefiniti.oggi}" value="${esc(b.data)}" oninput="lcB.data=this.value" onchange="lcCambio()"></div>
-    <div class="campo"><label>Formula (anche più di una)</label><div class="seg">${LC.formule.map(k=>`<button class="${b.formule.includes(k)?"on":""}" onclick="lcFormula('${k}')">${LC_FORMULE[k]}</button>`).join("")}</div></div>
+    ${b.caricata ? "" : `<div class="campo"><label>Formula (anche più di una)</label><div class="seg">${LC.formule.map(k=>`<button class="${b.formule.includes(k)?"on":""}" onclick="lcFormula('${k}')">${LC_FORMULE[k]}</button>`).join("")}</div></div>
     <div class="row"><span>Modalità 5X</span>${lcSi("cinque_x", b.cinque_x)}</div>
     <div class="row"><span>Ora</span><input type="time" class="t" style="width:auto" value="${esc(b.ora)}" oninput="lcB.ora=this.value" onchange="lcCambio()"></div>
     <div class="row"><span>Quota a coppia</span><input class="t" style="width:110px" value="${esc(b.quota)}" oninput="lcB.quota=this.value" onchange="lcCambio()"></div>
-    <div class="row"><span>Premi</span><input class="t" style="width:150px" value="${esc(b.premi)}" oninput="lcB.premi=this.value" onchange="lcCambio()"></div>
+    <div class="row"><span>Premi</span><input class="t" style="width:150px" value="${esc(b.premi)}" oninput="lcB.premi=this.value" onchange="lcCambio()"></div>`}
     <div class="row"><span>Massimo coppie${b.max===null?' <span class="muted">(predefinito)</span>':""}</span><div class="step"><button onclick="lcMax(-1)" ${maxV<=LC.limiti.min?"disabled":""}>−</button><span>${maxV}</span><button onclick="lcMax(1)" ${maxV>=LC.limiti.max?"disabled":""}>+</button></div></div>
     ${corr ? "" : `<div class="row"><span>Nuovo torneo</span>${lcSi("nuovo_torneo", b.nuovo_torneo)}</div>`}
     <div class="row"><span>Ripeti ogni 48h</span>${lcSi("ripeti", b.ripeti)}</div>
+    ${b.caricata ? `<div class="campo"><label>Testo del post nel gruppo (vuoto = «🏆 Nome torneo — data»)</label><textarea class="t" placeholder="es. 🍺 Torneo al Birrificio Laurus — rollerball 3 tocchi" oninput="lcB.testo=this.value" onchange="lcCambio()">${esc(b.testo)}</textarea></div>` : ""}
     <div class="campo"><label>Testo aggiunto sotto la didascalia (facoltativo)</label><textarea class="t" oninput="lcB.extra=this.value">${esc(b.extra)}</textarea>
     ${lcBz ? `<button class="b" style="margin-top:6px" onclick="lcSalvaTesto()">💾 Salva testo</button>` : ""}</div>
   </div><button class="b ${lcBz && !lcStale ? "" : "pri "}big" onclick="lcAnteprima()">👁 ${lcBz ? "Rifai anteprima" : "Anteprima"}</button>
@@ -887,7 +914,7 @@ function vPLocandina(){
   ${LC.gruppo ? "" : '<p class="muted" style="margin:6px">⚠️ Nessun gruppo registrato: scrivi /registragruppo nel gruppo.</p>'}</section>`;
   if (lcBz) {
     h += `<section><h2>Anteprima n° ${lcBz.id}${lcBz.stato==="programmata" ? " · ⏰ " + esc(lcBz.quando) : ""}</h2><div class="card prev-podio">${lcImg ? `<img src="${lcImg}">` : ""}${esc(lcBz.caption)}</div>
-      ${lcStale ? '<p class="muted" style="margin:0 6px 8px">⚠️ Hai cambiato i dati dell\'immagine: rifai l\'anteprima prima di pubblicare.</p>' : '<p class="muted" style="margin:0 6px 8px">Copia con i bottoni anche nella chat col bot.</p>'}
+      ${lcStale ? `<p class="muted" style="margin:0 6px 8px">⚠️ Hai cambiato ${b.caricata ? "foto o dati" : "i dati dell'immagine"}: rifai l'anteprima prima di pubblicare.</p>` : '<p class="muted" style="margin:0 6px 8px">Copia con i bottoni anche nella chat col bot.</p>'}
       <button class="b pri big" onclick="lcPubblica()" ${lcStale || !LC.gruppo ? "disabled" : ""}>${corrPub ? "🔄 Sostituisci nel gruppo" : "📢 Pubblica ora"}</button>
       ${corrPub ? "" : `<div class="card" style="margin-top:8px"><div class="row"><span>Pubblica il</span><input type="datetime-local" class="t" style="width:auto" value="${esc(lcQuando)}" oninput="lcQuando=this.value"></div>
       <button class="b big" onclick="lcProgramma()" ${lcStale ? "disabled" : ""}>⏰ Programma</button></div>`}
@@ -910,15 +937,21 @@ function vPLocandina(){
   }
   return h;
 }
-function lcDatiModulo(){ return {...lcB, max: lcB.max}; }
+function lcDatiModulo(){ const {tieni, ...m} = lcB; return {...m, max: lcB.max}; }
 async function lcAnteprima(){
-  if (!lcB.formule.length) { toast("Scegli almeno una formula", true); return; }
-  toast("Preparo l'anteprima…");
-  const d = await lcAz({azione:"anteprima", ...lcDatiModulo(), sostituisce: lcBz ? lcBz.id : null});
+  const car = lcB.caricata;
+  if (!car && !lcB.formule.length) { toast("Scegli almeno una formula", true); return; }
+  if (car && !lcFoto && !lcB.tieni) { toast("Scegli la foto della locandina", true); return; }
+  if (car && !lcB.titolo.trim()) { toast("Scrivi il nome del torneo", true); return; }
+  toast(car && lcFoto ? "Carico la foto…" : "Preparo l'anteprima…");
+  const extra = car ? {foto: lcFoto ? await lcB64(lcFoto) : null, tieni_foto: lcFoto ? null : lcB.tieni} : {};
+  const d = await lcAz({azione:"anteprima", ...lcDatiModulo(), ...extra, sostituisce: lcBz ? lcBz.id : null});
   if (!d) return;
   lcBz = d.bozza; lcStale = false;
+  if (car) { lcB.tieni = lcBz.id; lcTogliFoto(); }   // foto ora su Telegram: le prossime anteprime la riusano
   if (lcImg && lcImg.startsWith("blob:")) URL.revokeObjectURL(lcImg);
   lcImg = d.img;
+  if (!lcImg) lcCaricaImg(lcBz.id);
   render(); setTimeout(()=>window.scrollTo(0, document.body.scrollHeight), 50);
 }
 async function lcSalvaTesto(){

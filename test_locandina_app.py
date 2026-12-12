@@ -31,6 +31,12 @@ class BotLoc(BotFinto):
     async def edit_message_reply_markup(self, chat_id, message_id, reply_markup=None):
         self.tastiere_tolte.append((chat_id, message_id))
 
+    async def get_file(self, file_id):
+        class F:
+            async def download_as_bytearray(self):
+                return bytearray(b"\xff\xd8\xff" + b"j" * 50)
+        return F()
+
 
 class JobFinto:
     def __init__(self):
@@ -211,6 +217,42 @@ async def main():
     assert r["ok"] and f"locandina_{p1}" not in jq.lavori and f"locandina_{p2}" in jq.lavori
     assert [x["id"] for x in (await stato())["programmate"]] == [p2]
     await az(azione="annulla", id=p2)
+
+    # ---- locandina caricata come foto (es. torneo al Laurus)
+    import base64
+    domenica = (datetime.now(C.FUSO).date() + timedelta(days=8)).isoformat()
+    jpg = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"x" * 200).decode()
+    car = {"caricata": True, "data": domenica, "ora": "16:00", "titolo": "Laurus", "max": 24,
+           "testo": "🍺 Torneo al Birrificio Laurus", "nuovo_torneo": False, "ripeti": False, "extra": ""}
+    _, r = await az(azione="anteprima", **car)
+    assert not r["ok"] and "foto" in r["errore"], r
+    _, r = await az(azione="anteprima", **{**car, "foto": jpg, "titolo": " "})
+    assert not r["ok"] and "nome del torneo" in r["errore"]
+    _, r = await az(azione="anteprima", **{**car, "foto": "data:image/heic;base64,AAAA"})
+    assert not r["ok"] and "Formato" in r["errore"]
+    _, r = await az(azione="anteprima", **{**car, "foto": jpg, "max": 99})
+    assert not r["ok"] and "Massimo" in r["errore"]
+    _, r = await az(azione="anteprima", **{**car, "foto": jpg})
+    assert r["ok"] and r["img"].startswith("data:image/jpeg"), r
+    k1 = r["bozza"]["id"]
+    assert "🍺 Torneo al Birrificio Laurus" in r["bozza"]["caption"] and C.RIGA_ISCRIVI in r["bozza"]["caption"]
+    _, r = await az(azione="anteprima", **{**car, "testo": "", "tieni_foto": k1, "sostituisce": k1})   # rifatta, stessa foto
+    assert r["ok"] and r["img"] is None and "🏆 Laurus — " in r["bozza"]["caption"], r
+    k2 = r["bozza"]["id"]
+    assert bot.inviati[-1][0] == "foto"
+    _, r = await az(azione="modulo", id=k2)
+    assert r["modulo"]["caricata"] and r["modulo"]["titolo"] == "Laurus" and r["modulo"]["max"] == 24
+    rimg = await cli.get(f"/api/pannello/locandina/img?id={k2}", headers=H)
+    assert rimg.status == 200 and rimg.content_type == "image/jpeg"
+    _, r = await az(azione="pubblica", id=k2)
+    assert r["ok"], r
+    _, r = await az(azione="file", id=k2)
+    assert r["ok"] and bot.inviati[-1][2].endswith(".jpg"), bot.inviati[-1]
+    _, r = await az(azione="anteprima", **{**car, "titolo": "Laurus Recanati", "tieni_foto": k2, "corregge": k2})
+    assert r["ok"] and "torneo Laurus Recanati" in r["bozza"]["caption"] and "nuova immagine" not in r["bozza"]["caption"], r
+    _, r = await az(azione="pubblica", id=r["bozza"]["id"])
+    assert r["ok"] and "sostituita" in r["testo"], r
+    assert C.dati_salvati(db_connect(), k2)["caricata"]
 
     # ---- locandina vecchia senza dati salvati: ricavati da nome, data e ora
     conn = db_connect()

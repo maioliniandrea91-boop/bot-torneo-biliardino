@@ -232,6 +232,10 @@ def leggi_quando(testo: str):
 
 
 def _didascalia(dati) -> str:
+    if dati.get("caricata"):   # locandina caricata come foto: il testo del post lo scrive l'admin
+        testo = (dati.get("testo") or "").strip() or (
+            f"🏆 {dati.get('titolo') or 'Torneo di biliardino'} — {testo_data(dati['data'], dati['ora']).capitalize()}")
+        return f"{testo}\n{RIGA_ISCRIVI}"
     return (
         f"🏆 Torneo di biliardino — {testo_data(dati['data'], dati['ora']).capitalize()}\n"
         + RIGA_ISCRIVI
@@ -241,9 +245,7 @@ def _didascalia(dati) -> str:
 def _nome_torneo(conn, dati) -> str:
     """'16/10 Rollerball'; se il nome esiste già nello storico aggiunge l'anno."""
     d = dati["data"]
-    formula = "-".join(f.capitalize() for f in dati["formula"])
-    if dati.get("cinque_x"):
-        formula = "5X " + formula
+    formula = _nome_formula(dati)
     nome = f"{d.day:02d}/{d.month:02d} {formula}"
     if conn.execute("SELECT 1 FROM tornei WHERE LOWER(nome) = LOWER(?)", (nome,)).fetchone():
         nome = f"{d.day:02d}/{d.month:02d}/{d.year % 100:02d} {formula}"
@@ -383,6 +385,8 @@ def dati_salvati(conn, lid: int) -> dict | None:
 
 
 def _nome_formula(d) -> str:
+    if d.get("caricata"):   # locandina caricata: al posto della formula il nome scelto (es. «Laurus»)
+        return d.get("titolo") or "Torneo"
     formula = "-".join(f.capitalize() for f in d["formula"])
     return ("5X " + formula) if d.get("cinque_x") else formula
 
@@ -392,6 +396,14 @@ def differenze(vecchi: dict, nuovi: dict) -> list[str]:
     cambi = []
     if vecchi.get("data") != nuovi["data"] or vecchi.get("ora") != nuovi["ora"]:
         cambi.append(f"nuova data {testo_data(nuovi['data'], nuovi['ora'])}")
+    if vecchi.get("caricata") or nuovi.get("caricata"):   # locandina caricata come foto
+        if vecchi.get("immagine") != nuovi.get("immagine"):
+            cambi.append("nuova immagine")
+        if nuovi.get("caricata") and vecchi.get("titolo") != nuovi.get("titolo"):
+            cambi.append(f"torneo {nuovi.get('titolo')}")
+        if nuovi.get("max_coppie") and vecchi.get("max_coppie") != nuovi["max_coppie"]:
+            cambi.append(f"massimo {nuovi['max_coppie']} coppie")
+        return cambi
     if vecchi.get("formula") != nuovi["formula"] or bool(vecchi.get("cinque_x")) != bool(nuovi.get("cinque_x")):
         cambi.append(f"formula {_nome_formula(nuovi)}")
     if not vecchi.get("parziale"):   # quota e premi delle locandine vecchie non sono noti

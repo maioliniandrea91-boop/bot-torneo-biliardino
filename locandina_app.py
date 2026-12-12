@@ -14,6 +14,9 @@ API (solo admin):
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
+import re
 from datetime import date, datetime, timedelta
 
 from aiohttp import web
@@ -21,6 +24,7 @@ from aiohttp import web
 import comando_locandina as C
 import pannello
 from config import LIMITE_COPPIE_MAX, LIMITE_COPPIE_MIN, MAX_SQUADRE
+from pannello import MAX_FOTO
 
 FORMULE_MODULO = ["rollerball", "volo", "tradizionale"]
 _png = {}   # lid -> PNG appena generato (poi si riprende da Telegram)
@@ -77,6 +81,55 @@ def argomenti_da_modulo(d: dict):
         return None, "Dati non validi."
 
 
+def dati_caricata(d: dict):
+    """Modulo della locandina caricata come foto (es. torneo al Laurus): niente formula,
+    quota e premi; servono data, nome del torneo e testo del post. Ritorna (dati, errore)."""
+    try:
+        giorno = date.fromisoformat(str(d.get("data", "")))
+    except ValueError:
+        return None, "Scegli la data del torneo."
+    if giorno < datetime.now(C.FUSO).date():
+        return None, "La data del torneo è già passata."
+    ora = str(d.get("ora") or "").strip() or C.ORA_DEFAULT
+    m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", ora)
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        return None, f"Orario '{ora}' non valido."
+    titolo = " ".join(str(d.get("titolo") or "").split())
+    if not titolo:
+        return None, "Scrivi il nome del torneo (es. Laurus): diventa «20/12 Laurus»."
+    if len(titolo) > 40:
+        return None, "Nome del torneo troppo lungo (massimo 40 caratteri)."
+    massimo = d.get("max")
+    if massimo in (None, ""):
+        massimo = None
+    else:
+        try:
+            massimo = int(massimo)
+        except (TypeError, ValueError):
+            return None, "Massimo coppie non valido."
+        if not LIMITE_COPPIE_MIN <= massimo <= LIMITE_COPPIE_MAX:
+            return None, f"Massimo coppie da {LIMITE_COPPIE_MIN} a {LIMITE_COPPIE_MAX}."
+    return {"caricata": True, "data": giorno, "ora": f"{int(m.group(1)):02d}:{m.group(2)}", "titolo": titolo,
+            "testo": str(d.get("testo") or "").strip(), "formula": [], "cinque_x": False,
+            "quota": None, "premi": None, "max_coppie": massimo}, None
+
+
+def _foto_caricata(d: dict):
+    """Foto in base64 (data URL) dalla Mini App. Ritorna (bytes|None, errore)."""
+    b64 = str(d.get("foto") or "")
+    if not b64:
+        return None, None
+    try:
+        foto = base64.b64decode(b64.split(",", 1)[-1], validate=False)
+    except Exception:
+        return None, "Foto non leggibile."
+    if len(foto) > MAX_FOTO:
+        return None, "Foto troppo grande (max 10 MB)."
+    if not (foto[:3] == b"\xff\xd8\xff" or foto[:8] == b"\x89PNG\r\n\x1a\n"):
+        return None, "Formato non supportato: usa una foto JPG o PNG (per HEIC fai uno screenshot)."
+    return foto, None
+
+
 def _bozza_in_corso(conn):
     """Ultima bozza fatta dal pannello nelle ultime 48 ore (per riaprire la Mini App)."""
     limite = (datetime.now(C.FUSO) - timedelta(hours=48)).isoformat()
@@ -115,6 +168,10 @@ async def _aggiorna_privato(req, conn, lid: int, chiudi: bool = False):
         pass   # messaggio cancellato a mano o identico: non è un problema
 
 
+def _tipo(img: bytes) -> str:
+    return "image/png" if img[:4] == b"\x89PNG" else "image/jpeg"
+
+
 # ======================= LETTURA =======================
 
 async def h_stato(req):
@@ -149,7 +206,7 @@ async def h_img(req):
             png = bytes(await (await bot.get_file(row[0])).download_as_bytearray())
         except Exception:
             raise web.HTTPNotFound()
-    return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+    return web.Response(body=png, content_type=_tipo(png), headers={"Cache-Control": "private, max-age=3600"})
 
 
 # ======================= AZIONI =======================
@@ -165,7 +222,28 @@ async def h_azione(req):
     bot, jq = req.app.get("bot"), req.app.get("jq")
 
     if az == "anteprima":
-        dati, errore = argomenti_da_modulo(d)
+        caricata = bool(d.get("caricata"))
+        foto, tenuta = None, None   # locandina caricata: foto nuova o quella di una locandina precedente
+        if caricata:
+            dati, errore = dati_caricata(d)
+            if dati is not None:
+                foto, errore = _foto_caricata(d)
+            if dati is not None and not errore and foto is None:
+                tieni = d.get("tieni_foto")
+                row = conn.execute("SELECT file_id, dati FROM locandine WHERE id = ?", (tieni,)).fetchone() \
+                    if isinstance(tieni, int) else None
+                if row and row[0]:
+                    tenuta = row[0]
+                    vecchi = json.loads(row[1]) if row[1] else {}
+                    dati["immagine"] = vecchi.get("immagine")
+                else:
+                    errore = "Scegli la foto della locandina."
+            if errore:
+                dati = None
+            elif foto is not None:
+                dati["immagine"] = hashlib.sha1(foto).hexdigest()[:12]
+        else:
+            dati, errore = argomenti_da_modulo(d)
         if dati is None:
             return pannello._json(False, errore or "Dati mancanti.")
         if bot is None:
@@ -184,9 +262,9 @@ async def h_azione(req):
             conn.commit()
             return pannello._json(False, f"Testo aggiunto troppo lungo (massimo circa {C.LIMITE_DIDASCALIA} "
                                          "caratteri di didascalia). Accorcialo.")
-        png = await C.genera_png(dati)
+        png = (foto if caricata else await C.genera_png(dati))
         try:   # copia in privato: serve anche a Telegram per conservare l'immagine
-            msg = await bot.send_photo(chat_id=uid, photo=png, caption=_scheda(conn, lid)["caption"],
+            msg = await bot.send_photo(chat_id=uid, photo=png or tenuta, caption=_scheda(conn, lid)["caption"],
                                        reply_markup=C._tastiera(lid))
         except Exception as e:
             conn.execute("DELETE FROM locandine WHERE id = ?", (lid,))
@@ -197,7 +275,8 @@ async def h_azione(req):
                      (msg.photo[-1].file_id, uid, msg.message_id, lid))
         conn.commit()
         _png.clear()
-        _png[lid] = png
+        if png:
+            _png[lid] = png
         vecchia = d.get("sostituisce")   # anteprima rifatta: la bozza precedente non serve più
         if isinstance(vecchia, int) and vecchia != lid:
             if conn.execute("UPDATE locandine SET stato = 'annullata' WHERE id = ? AND stato = 'bozza'",
@@ -205,7 +284,7 @@ async def h_azione(req):
                 conn.commit()
                 await _aggiorna_privato(req, conn, vecchia, chiudi=True)
         return pannello._json(True, "", bozza=_scheda(conn, lid),
-                              img="data:image/png;base64," + base64.b64encode(png).decode())
+                              img=("data:" + _tipo(png) + ";base64," + base64.b64encode(png).decode()) if png else None)
 
     try:
         lid = int(d.get("id")) if d.get("id") is not None else None
@@ -219,6 +298,7 @@ async def h_azione(req):
         dati = C.dati_salvati(conn, lid)
         extra, ripeti = conn.execute("SELECT extra, ripeti FROM locandine WHERE id = ?", (lid,)).fetchone()
         return pannello._json(True, "", modulo={
+            "caricata": bool(dati.get("caricata")), "titolo": dati.get("titolo") or "", "testo": dati.get("testo") or "",
             "data": dati["data"].isoformat() if dati["data"] else None, "formule": dati["formula"],
             "cinque_x": bool(dati["cinque_x"]), "ora": dati["ora"], "quota": dati["quota"], "premi": dati["premi"],
             "max": dati["max_coppie"], "extra": extra or "", "ripeti": bool(ripeti), "parziale": dati["parziale"]})
@@ -229,11 +309,12 @@ async def h_azione(req):
         dati = C.dati_salvati(conn, lid)
         file_id, nome = conn.execute("SELECT file_id, nome_torneo FROM locandine WHERE id = ?", (lid,)).fetchone()
         try:
-            if not dati["parziale"]:
+            if not dati["parziale"] and not dati.get("caricata"):
                 png = await C.genera_png(dati)   # rigenerata: piena qualità
-            else:   # locandina vecchia: quota e premi non salvati, uso l'immagine uscita
+            else:   # caricata come foto, o vecchia senza quota e premi: uso l'immagine uscita
                 png = bytes(await (await bot.get_file(file_id)).download_as_bytearray())
-            nome_file = "locandina_" + "".join(c if c.isalnum() else "_" for c in (nome or str(lid))) + ".png"
+            nome_file = ("locandina_" + "".join(c if c.isalnum() else "_" for c in (nome or str(lid)))
+                         + (".png" if _tipo(png) == "image/png" else ".jpg"))
             await bot.send_document(chat_id=uid, document=png, filename=nome_file,
                                     caption=f"Locandina n° {lid} {nome or ''}".strip())
         except Exception as e:
