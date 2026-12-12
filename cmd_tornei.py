@@ -124,12 +124,18 @@ async def podio(update: Update, context: ContextTypes.DEFAULT_TYPE):
         InlineKeyboardButton("📢 Pubblica nel gruppo", callback_data=f"pod:ok:{dati['codice']}"),
         InlineKeyboardButton("❌ Annulla", callback_data=f"pod:no:{dati['codice']}"),
     ]])
-    if esito.testo:   # avviso: c'è già un podio, verrà sostituito
-        await update.message.reply_text(esito.testo)
+    # avvisi prima dell'anteprima: podio già presente (verrà sostituito) e/o senza foto
+    avvisi = [a for a in (esito.testo, None if foto_file_id else SENZA_FOTO) if a]
+    if avvisi:
+        await update.message.reply_text("\n\n".join(avvisi))
     if foto_file_id:
         await update.message.reply_photo(photo=foto_file_id, caption=dati["caption"], reply_markup=tastiera)
     else:
         await update.message.reply_text(dati["caption"], reply_markup=tastiera)
+
+
+SENZA_FOTO = ("⚠️ Podio senza foto. Se la vuoi: annulla e rimanda la foto con /podio … "
+              "scritto nella didascalia.")
 
 
 async def pubblica_podio(bot, conn, chat_id: int, dati: dict):
@@ -144,11 +150,35 @@ async def pubblica_podio(bot, conn, chat_id: int, dati: dict):
         msg = await bot.send_message(chat_id=chat_id, text=dati["caption"])
     dati["msg"] = msg.message_id
     L.salva_podio(conn, dati)
-    if vecchio and vecchio[0] and vecchio[0] != msg.message_id:
-        try:
-            await bot.delete_message(chat_id=chat_id, message_id=vecchio[0])
-        except Exception:
-            pass   # già tolto a mano o più vecchio di 48 ore
+    if not dati["caption"].startswith(L.RIGA_PODIO_AGGIORNATO):
+        return "nuovo"
+    if not (vecchio and vecchio[0] and vecchio[0] != msg.message_id):
+        return "a_mano"   # podio pubblicato prima che il bot salvasse il post
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=vecchio[0])
+        return "tolto"
+    except Exception as e:
+        if "not found" not in str(e).lower():
+            return "a_mano"   # più vecchio di 48 ore: resta nel gruppo, la riga «aggiornato» serve
+    # post vecchio già tolto a mano: nel gruppo non c'è niente di "aggiornato" -> tolgo la riga
+    pulita = dati["caption"][len(L.RIGA_PODIO_AGGIORNATO):].lstrip("\n")
+    try:
+        if dati["foto"]:
+            await bot.edit_message_caption(chat_id=chat_id, message_id=msg.message_id, caption=pulita)
+        else:
+            await bot.edit_message_text(chat_id=chat_id, message_id=msg.message_id, text=pulita)
+    except Exception:
+        pass   # resta la riga: solo estetica
+    return "gia_tolto"
+
+
+ESITO_PODIO = {
+    "nuovo": "✅ Podio pubblicato nel gruppo.",
+    "tolto": "✅ Podio aggiornato nel gruppo (post vecchio tolto).",
+    "gia_tolto": "✅ Podio ripubblicato nel gruppo (il post vecchio era già stato tolto).",
+    "a_mano": "✅ Podio aggiornato nel gruppo. ⚠️ Il post vecchio non si può togliere dal bot "
+              "(più vecchio di 48 ore o pubblicato prima): toglilo a mano.",
+}
 
 
 async def bottoni_podio(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -174,8 +204,7 @@ async def bottoni_podio(update: Update, context: ContextTypes.DEFAULT_TYPE):
             esito = NESSUN_GRUPPO
         else:
             try:
-                await pubblica_podio(context.bot, conn, chat_id, dati)
-                esito = "✅ Podio pubblicato nel gruppo."
+                esito = ESITO_PODIO[await pubblica_podio(context.bot, conn, chat_id, dati)]
             except Exception as e:
                 context.user_data["podio_attesa"] = dati  # così puoi riprovare
                 esito = f"⚠️ Pubblicazione non riuscita ({e}). Riprova tra poco."

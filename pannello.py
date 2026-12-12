@@ -280,14 +280,12 @@ async def h_podio(req):
     gruppo = chat_gruppo_registrato(conn)
     if bot is None or gruppo is None:
         return _json(False, NESSUN_GRUPPO if bot else "Bot non disponibile.")
-    sostituito = bool(esito.dati["gia_podio"])
     dati["foto"] = foto or foto_tenuta
     try:   # prima si pubblica, poi si salva (e si toglie il post vecchio): se Telegram fallisce non cambia nulla
-        await cmd_tornei.pubblica_podio(bot, conn, gruppo, dati)
+        stato = await cmd_tornei.pubblica_podio(bot, conn, gruppo, dati)
     except Exception as e:
         return _json(False, f"Pubblicazione non riuscita ({e}). Riprova tra poco.")
-    return _json(True, "✅ Podio aggiornato nel gruppo (post vecchio tolto)." if sostituito
-                 else "✅ Podio pubblicato nel gruppo.")
+    return _json(True, cmd_tornei.ESITO_PODIO[stato])
 
 
 async def h_podio_img(req):

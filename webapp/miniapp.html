@@ -50,9 +50,9 @@ h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--hint
 .pill.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .pill.mine{background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc)}
 .actions{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-button.b{border:0;border-radius:10px;padding:9px 12px;font:600 14px inherit;font-family:inherit;background:var(--bg2);color:var(--tx)}
+button.b,label.b{border:0;border-radius:10px;padding:9px 12px;font:600 14px inherit;font-family:inherit;background:var(--bg2);color:var(--tx)}
 button.b.pri{background:var(--acc);color:var(--acc-tx)}
-button.b.red{color:var(--red)}
+button.b.red,label.b.red{color:var(--red)}
 button.b.big{width:100%;padding:13px;font-size:15px}
 button.b:disabled{opacity:.45}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -77,6 +77,7 @@ input.t,textarea.t{font:inherit;width:100%;padding:9px 10px;border-radius:9px;bo
 textarea.t{min-height:64px;resize:vertical}
 .duo{display:flex;gap:6px}.duo input{flex:1;min-width:0}
 .campo{margin:6px 0}.campo label{display:block;font-size:12px;color:var(--hint);margin:0 0 3px 2px}
+.campo label.b{display:inline-block;font:600 14px inherit;font-family:inherit;color:var(--tx);margin:0}
 .ok-line{color:var(--ok);font-weight:600;font-size:13px;margin-top:6px}
 .prev-podio{white-space:pre-wrap}.prev-podio img{width:100%;border-radius:10px;margin-bottom:8px;display:block}
 .tap{cursor:pointer}
@@ -1020,7 +1021,7 @@ function vPPodio(){
   h += `<datalist id="dlS">${pod.squadre.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>`;
   h += `<section><h2>Podio</h2><div class="card">${[["primo","🥇 Primi"],["secondo","🥈 Secondi"],["terzo","🥉 Terzi"]].map(([k,l])=>`<div class="campo"><label>${l}</label><input class="t" list="dlS" value="${esc(pod[k])}" oninput="pod.${k}=this.value;pod.prev=null" autocomplete="off" placeholder="Nome1-Nome2"></div>`).join("")}
     <div class="campo"><label>Descrizione (facoltativa)</label><textarea class="t" oninput="pod.desc=this.value;pod.prev=null">${esc(pod.desc)}</textarea></div>
-    <div class="campo"><label>Foto (facoltativa)</label><input id="podFile" type="file" accept="image/*" style="display:none" onchange="podFoto(this.files[0])"><div class="actions" style="margin-top:0"><button class="b" onclick="$('#podFile').click()">📷 ${pod.foto || pod.tieni ? "Cambia foto" : "Scegli foto"}</button>${pod.foto || pod.tieni ? `<button class="b red" onclick="podFoto(null)">Togli foto</button><span class="muted" style="align-self:center">${pod.foto ? "✓ foto pronta" : "✓ foto già pubblicata"}</span>` : ""}</div></div>
+    <div class="campo"><label>Foto (facoltativa)</label><div class="actions" style="margin-top:0"><label class="b" style="position:relative;overflow:hidden;cursor:pointer">📷 ${pod.foto || pod.tieni ? "Cambia foto" : "Scegli foto"}<input type="file" accept="image/*" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer" onchange="podFoto(this.files[0])"></label>${pod.foto || pod.tieni ? `<button class="b red" onclick="podFoto(null)">Togli foto</button><span class="muted" style="align-self:center">${pod.foto ? "✓ foto pronta" : "✓ foto già pubblicata"}</span>` : ""}</div></div>
   </div><button class="b big" onclick="podAnteprima()">👁 Anteprima</button></section>`;
   const urlPrev = pod.url || (pod.tieni ? pod.pubUrl : null);
   if (pod.prev) h += `<section><h2>Anteprima</h2><div class="card prev-podio">${urlPrev ? `<img src="${urlPrev}">` : ""}${esc(pod.prev.caption)}</div>
@@ -1048,7 +1049,7 @@ function podFoto(file){
     URL.revokeObjectURL(url);
     c.toBlob(b => { pod.foto = b; pod.url = URL.createObjectURL(b); render(); }, "image/jpeg", 0.88);
   };
-  img.onerror = () => { URL.revokeObjectURL(url); toast("Foto non leggibile", true); };
+  img.onerror = () => { URL.revokeObjectURL(url); render(); toast("Foto non leggibile (formato HEIC?): prova con uno screenshot della foto", true); };
   img.src = url;
 }
 async function podInvia(modo){
@@ -1069,6 +1070,7 @@ async function podAnteprima(){
   if (d) { pod.prev = d; render(); setTimeout(()=>window.scrollTo(0, document.body.scrollHeight), 50); }
 }
 async function podPubblica(){
+  if (!pod.foto && !pod.tieni && !await chiedi("⚠️ Podio senza foto.\nPubblico lo stesso?")) return;
   if (!await chiedi(pod.ha_podio ? `Sostituire il podio di «${pod.nome}» nel gruppo?\nIl post vecchio viene tolto, il nuovo esce con «🔄 Podio aggiornato».` : `Pubblicare il podio di «${pod.nome}» nel gruppo?`)) return;
   const d = await podInvia("pubblica");
   if (!d) return;

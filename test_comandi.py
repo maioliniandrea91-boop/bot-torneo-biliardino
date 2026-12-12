@@ -412,7 +412,7 @@ async def scenario():
                                                                        photo=[Foto("x")]))
     await cmd("/podio #1 Antonio-Eva | Luca-Matteo | Pio-Pia")
     await bottone(f"pod:ok:{ultimo_codice_podio()}")
-    controlla("✅ Podio pubblicato nel gruppo." in ultimi_testi()[0], "/podio pubblicato da privato")
+    controlla("✅ Podio aggiornato nel gruppo (post vecchio tolto)." in ultimi_testi()[0], "/podio pubblicato da privato")
     await cmd("/medagliere", uid=UTENTE)
     await cmd("/storico", uid=UTENTE)
     controlla("#1 Torneo — 6 squadre — 🥇 Antonio-Eva 🔵 (attivo)" in ultimi_testi()[0], "/storico elenco")

@@ -44,6 +44,7 @@ class BotFinto:
     """Registra quello che il bot manderebbe a Telegram."""
     def __init__(self):
         self.inviati, self.cancellati, self.modificati, self.n = [], [], [], 100
+        self.errore_cancella = None
 
     async def send_message(self, chat_id, text, **k):
         self.n += 1
@@ -61,7 +62,12 @@ class BotFinto:
         return Msg(self.n)
 
     async def delete_message(self, chat_id, message_id):
+        if self.errore_cancella:
+            raise Exception(self.errore_cancella)
         self.cancellati.append((chat_id, message_id))
+
+    async def edit_message_caption(self, chat_id, message_id, caption, **k):
+        self.modificati.append((chat_id, message_id, caption))
 
     async def edit_message_text(self, chat_id, message_id, text, **k):
         self.modificati.append((chat_id, message_id, text))
@@ -193,6 +199,25 @@ async def main():
     row = db_connect().execute("SELECT podio_secondo, podio_descrizione, foto_file_id, podio_msg FROM tornei WHERE id = ?",
                                (tid,)).fetchone()
     assert row[0] == "Ugo-Rino" and row[1] == "Corretto il 2° posto" and row[2].startswith("FOTO") and row[3] != msg_vecchio
+
+    # ---- post vecchio già tolto a mano: niente «🔄 Podio aggiornato» nel post nuovo
+    def form_podio():
+        f = FormData()
+        for k, v in {"modo": "pubblica", "torneo_id": str(tid), "primo": "Gianni-Pinna", "secondo": "Ugo-Rino",
+                     "terzo": "Ada-Eva", "tieni_foto": "1"}.items():
+            f.add_field(k, v)
+        return f
+    bot.errore_cancella = "Message to delete not found"
+    r = await (await cli.post("/api/pannello/podio", data=form_podio(), headers=H)).json()
+    nuovo = db_connect().execute("SELECT podio_msg FROM tornei WHERE id = ?", (tid,)).fetchone()[0]
+    assert r["ok"] and "già stato tolto" in r["testo"], r
+    assert bot.modificati[-1][1] == nuovo and bot.modificati[-1][2].startswith("🏆 Podio"), bot.modificati[-1]
+    # ---- post vecchio non cancellabile (oltre 48 ore): la riga resta, avviso «a mano»
+    bot.errore_cancella = "Message can't be deleted for everyone"
+    mod = len(bot.modificati)
+    r = await (await cli.post("/api/pannello/podio", data=form_podio(), headers=H)).json()
+    assert r["ok"] and "a mano" in r["testo"] and len(bot.modificati) == mod, r
+    bot.errore_cancella = None
 
     # ---- storico per giocatore: tornei, compagno, piazzamento e medaglie
     r = await (await cli.get("/api/pannello?cerca=pinna", headers=H)).json()
