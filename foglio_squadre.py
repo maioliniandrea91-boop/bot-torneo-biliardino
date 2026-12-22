@@ -17,6 +17,7 @@ from locandina import (BIANCO, BORDO_A, BORDO_B, BORDO_C, FONT_CORSIVO, FONT_TIT
 
 W, H = 1240, 1754          # A4 a 150 dpi
 MARGINE = 60
+LIBERO = (74, 205, 170)    # posto ancora libero: verde spento, si accende con la coppia
 UNA_COLONNA_FINO_A = 6    # oltre, due colonne: righe sempre leggibili dal telefono
 ALONI = [(4, ROSA_SCURO), (16, ROSA_NEON), (32, ROSA_NEON)]
 
@@ -45,15 +46,18 @@ def _titolo_torneo(nome: str, data_torneo: date | None) -> tuple[str, str]:
     return resto.upper(), f"{GIORNI[data_torneo.weekday()]} {data_torneo.day} {MESI[data_torneo.month - 1]}"
 
 
-def _riga(img, rect, bordo, numero: int, nome: str):
+def _riga(img, rect, bordo, numero: int, nome: str | None):
+    """Riga di una coppia; nome None = posto libero (solo il numero)."""
     x0, y0, x1, y1 = rect
     d = ImageDraw.Draw(img)
-    d.polygon(_poligono(*rect, bordo), fill=LIME)
+    d.polygon(_poligono(*rect, bordo), fill=LIME if nome else LIBERO)
     h = y1 - y0
     f_num = _font(FONT_TITOLI, int(h * 0.74))
     col_num = h * 1.05
     y = y0 + h / 2 + f_num.getbbox("H", anchor="ls")[1] / -2     # maiuscole centrate nella riga
-    d.text((x0 + h * 0.2 + col_num / 2, y), str(numero), font=f_num, fill=ROSA_SCURO, anchor="ms")
+    d.text((x0 + h * 0.2 + col_num / 2, y), str(numero), font=f_num, fill=ROSA_SCURO if nome else BIANCO, anchor="ms")
+    if not nome:
+        return
     spazio = x1 - x0 - h * 0.2 - col_num - h * 0.45
     testo = " - ".join(p.strip() for p in nome.split("-")).upper()
     f = _corpo(testo, int(h * 0.74), spazio)
@@ -102,9 +106,9 @@ def genera_foglio(nome_torneo: str, coppie: list[str], massimo: int, confermato:
     righe = [(conto, 104)]
     if confermato:
         restano = massimo - len(coppie)
-        posti = ("AL COMPLETO" if restano <= 0 else
+        liberi = ("AL COMPLETO" if restano <= 0 else
                  "ANCORA 1 POSTO" if restano == 1 else f"ANCORA {restano} POSTI")
-        righe = [(f"{conto} - {posti}", 80), ("TORNEO CONFERMATO!", 104)]
+        righe = [(f"{conto} - {liberi}", 80), ("TORNEO CONFERMATO!", 104)]
     basso = H - 230 - sum(c for _, c in righe) - 24
     testi, y = [], basso + 8
     for testo, corpo in righe:
@@ -113,15 +117,17 @@ def genera_foglio(nome_torneo: str, coppie: list[str], massimo: int, confermato:
         y += corpo
     _testo_neon(img, testi, ALONI)
 
-    # Coppie
-    colonne = 1 if len(coppie) <= UNA_COLONNA_FINO_A else 2
-    per_col = max(1, -(-len(coppie) // colonne))
+    # Un posto per ogni coppia prevista: pieni in ordine di iscrizione, poi quelli liberi.
+    # La griglia dipende dal massimo, quindi le coppie non si spostano man mano.
+    posti = list(coppie) + [None] * (massimo - len(coppie))
+    colonne = 1 if len(posti) <= UNA_COLONNA_FINO_A else 2
+    per_col = max(1, -(-len(posti) // colonne))
     passo = min(132 if colonne == 1 else 112, (basso - 16 - alto) / per_col)
     gap = passo * 0.12
     largo = (W - 2 * MARGINE - 28 * (colonne - 1)) / colonne
-    alto += max(0, (basso - 16 - alto - passo * per_col) / 2)     # poche coppie: blocco centrato
+    alto += max(0, (basso - 16 - alto - passo * per_col) / 2)     # pochi posti: blocco centrato
     bordi = (BORDO_A, BORDO_B, BORDO_C)
-    for i, nome in enumerate(coppie):
+    for i, nome in enumerate(posti):
         col, r = divmod(i, per_col)
         x0, y0 = MARGINE + col * (largo + 28), alto + r * passo
         _riga(img, (x0, y0, x0 + largo, y0 + passo - gap), bordi[(r + col) % 3], i + 1, nome)

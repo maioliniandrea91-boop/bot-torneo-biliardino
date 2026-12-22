@@ -56,6 +56,9 @@ class Bot:
 
 def disegno():
     lungo = "Massimiliano Bartolomeo-Alessandro Bianchini della Rovere"
+    for massimo in (4, 5, 16):                                 # posti liberi, e più iscritte del massimo
+        for n in (0, 1, massimo, massimo + 3):
+            assert genera_foglio("Prova", ["Aa-Bb"] * n, massimo, False)
     for n in (0, 1, 6, 7, 16, 31, 32):
         for d in (None, date(2026, 12, 26)):
             b = genera_foglio("26/12 5X Volo + Rollerball + Tradizionale", [lungo] * n, 32, n >= 8, d)
