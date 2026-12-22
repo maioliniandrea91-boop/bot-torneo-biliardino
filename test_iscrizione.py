@@ -35,7 +35,7 @@ async def main():
 
     async def edit_message_text(**k):
         modificati.append(k)
-    bot.edit_message_text = edit_message_text
+    bot.edit_message_text = bot.edit_message_media = edit_message_text
     cli = TestClient(TestServer(A.crea_web_app(bot)))
     await cli.start_server()
 
@@ -61,7 +61,8 @@ async def main():
     # iscrizione: nome ufficiale dall'anagrafica, lista nel gruppo col bottone
     r = await az(azione="iscrivi", g1="luca", g2="Matteo")
     assert r["ok"] and r["testo"] == "✅ Iscritta: Luca-Matteo", r
-    assert bot.inviati[-1][1] == GRUPPO and "Luca-Matteo" in bot.inviati[-1][2] and "Dalla app — U50" in bot.inviati[-1][2]
+    assert bot.inviati[-1][1] == GRUPPO and "Luca-Matteo" in bot.inviati[-1][2] and "U50" not in bot.inviati[-1][2]
+    assert "Iscritta:" not in bot.inviati[-1][2] and "/iscrivi" not in bot.inviati[-1][2]
     assert bot.tasti[-1].inline_keyboard[0][0].url == URL
     assert bot.tasti[-1].inline_keyboard[1][0].url == "https://t.me/BotProva?start=chiamate"
     prima = bot.n
@@ -86,7 +87,7 @@ async def main():
     r = await az(azione="modifica", nome="Luca-Matteo", g1="Luca", g2="Giovanni")
     assert r["ok"] and "Luca-Matteo → Luca-Giovanni" in r["testo"], r
     assert [c["nome"] for c in (await stato())["squadre"]] == ["Luca-Giovanni", "Paolo-Gianni"]
-    assert bot.n > n_prima and "Dalla app" in bot.inviati[-1][2]
+    assert bot.n > n_prima and "Dalla app" not in bot.inviati[-1][2]
     r = await az(azione="modifica", nome="Paolo-Gianni", g1="Paolo", g2="Ugo")
     assert not r["ok"] and "solo la tua" in r["errore"], r
     r = await az(azione="modifica", nome="Luca-Giovanni", g1="Luca", g2="Gianni")   # Gianni è in Paolo-Gianni

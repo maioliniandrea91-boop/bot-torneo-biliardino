@@ -69,6 +69,9 @@ class BotFinto:
     async def edit_message_caption(self, chat_id, message_id, caption, **k):
         self.modificati.append((chat_id, message_id, caption))
 
+    async def edit_message_media(self, chat_id, message_id, media, **k):
+        self.modificati.append((chat_id, message_id, media.caption))
+
     async def edit_message_text(self, chat_id, message_id, text, **k):
         self.modificati.append((chat_id, message_id, text))
 
@@ -125,7 +128,7 @@ async def main():
     _, r = await az(azione="rinomina", pos=9, g1="X", g2="Y")
     assert not r["ok"]
     _, r = await az(azione="rimuovi", nome="Luca-Paolo")
-    assert r["ok"] and "Rimossa" in bot.inviati[-1][2]
+    assert r["ok"] and "Rimossa" in r["testo"] and "Rimossa" not in bot.inviati[-1][2]
     assert (await stato())["attivo"]["squadre"] == ["Gianni-Pinna"]
 
     # ---- iscrizioni chiuse bloccano anche il pannello (come /iscrivi)
@@ -158,7 +161,7 @@ async def main():
         form.add_field(k, v)
     r = await (await cli.post("/api/pannello/podio", data=form, headers=H)).json()
     assert r["ok"] and "🥇 Gianni-Pinna" in r["caption"] and "Grande serata" in r["caption"], r
-    assert not any(t[0] == "foto" for t in bot.inviati)   # l'anteprima non pubblica
+    assert not any(t[0] == "foto" and "Podio" in t[2] for t in bot.inviati)   # l'anteprima non pubblica
 
     form = FormData()
     for k, v in {"modo": "pubblica", "torneo_id": str(tid), "primo": "Gianni-Pinna",

@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import comando_locandina
 import statistiche
@@ -120,6 +120,28 @@ def testo_squadre(conn, torneo_id: int, nome_torneo: str) -> str:
     if stato_torneo:
         testo += f"\n\n{stato_torneo}"
     return testo
+
+
+def dati_foglio(conn, torneo_id: int, nome_torneo: str) -> tuple[dict, str]:
+    """Per la lista nel gruppo: (argomenti di foglio_squadre.genera_foglio, didascalia).
+    Didascalia = sola lista con totale e conferma: niente «chi ha iscritto» né comandi."""
+    coppie = [nome for _, nome in squadre_torneo(conn, torneo_id)]
+    massimo = max_coppie(conn, torneo_id)
+    row = conn.execute("SELECT data_torneo FROM tornei WHERE id = ?", (torneo_id,)).fetchone()
+    try:
+        data = date.fromisoformat(row[0][:10]) if row and row[0] else None
+    except ValueError:
+        data = None
+    conferma = riga_conferma(conn, len(coppie), massimo)
+    coda = f"Totale: {len(coppie)}/{massimo}"
+    if conferma:
+        coda += "\n\n" + conferma.replace(", iscrivetevi con /iscrivi Nome1-Nome2", ".")
+    titolo = f"🏆 Squadre iscritte — {nome_torneo}"
+    testo = "\n".join([titolo, "", *(f"{i}. {n}" for i, n in enumerate(coppie, start=1)), "", coda])
+    if len(testo.encode("utf-16-le")) // 2 > MAX_CAPTION:
+        testo = f"{titolo}\n\n{coda}"      # nomi lunghissimi: l'elenco resta nel foglio
+    return ({"nome_torneo": nome_torneo, "coppie": coppie, "massimo": massimo,
+             "confermato": bool(conferma), "data_torneo": data}, testo)
 
 
 NOTA_OMONIMI = "Se è un'altra persona con lo stesso nome, aggiungi l'iniziale del cognome (es. Gianni G.)."

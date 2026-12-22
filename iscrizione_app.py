@@ -91,14 +91,14 @@ async def h_stato(req):
     return web.json_response(stato, headers={"Cache-Control": "no-store"})
 
 
-async def _lista_nel_gruppo(req, conn, intestazione: str) -> str:
+async def _lista_nel_gruppo(req, conn) -> str:
     bot, gruppo = req.app.get("bot"), chat_gruppo_registrato(conn)
     if bot is None:
         return ""
     if gruppo is None:
         return "Nessun gruppo registrato: la lista non è andata nel gruppo."
     try:
-        await pubblica_lista_gruppo(bot, conn, gruppo, intestazione)
+        await pubblica_lista_gruppo(bot, conn, gruppo)
         return ""
     except Exception as e:
         return f"Lista nel gruppo non aggiornata ({e})."
@@ -153,7 +153,7 @@ async def h_azione(req):
     if not esito.ok:
         return _json(False, esito.testo.replace("/ritira", "«Ritira»"))
     testo = esito.testo + (" · 🆕 " + ", ".join(nuovi) if nuovi else "")
-    avviso = await _lista_nel_gruppo(req, conn, f"{testo}\n📱 Dalla app — {chi}")
+    avviso = await _lista_nel_gruppo(req, conn)
     if nuovi:   # nome nuovo simile a uno già in anagrafica: avviso agli admin («forse è…?»)
         simili = await AN.segnala_nuovi_simili(req.app.get("bot"), conn, prima_id, chi, "Iscrizione (Mini App)",
                                                salta=uid if _is_admin(uid) else None)

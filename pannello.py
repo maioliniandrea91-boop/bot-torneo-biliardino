@@ -109,14 +109,14 @@ def nome_coppia(conn, g1: str, g2: str) -> str | None:
     return f"{statistiche.nome_canonico(conn, g1)}-{statistiche.nome_canonico(conn, g2)}"
 
 
-async def _lista_nel_gruppo(req, conn, intestazione: str) -> str:
+async def _lista_nel_gruppo(req, conn) -> str:
     """Lista nuova in fondo al gruppo. Ritorna un avviso se non è stato possibile."""
     bot = req.app.get("bot")
     gruppo = chat_gruppo_registrato(conn)
     if bot is None or gruppo is None:
         return "" if bot is None else NESSUN_GRUPPO
     try:
-        await pubblica_lista_gruppo(bot, conn, gruppo, intestazione)
+        await pubblica_lista_gruppo(bot, conn, gruppo)
         return ""
     except Exception as e:
         return f"Lista nel gruppo non aggiornata ({e})."
@@ -150,7 +150,7 @@ async def h_azione(req):
             esito = L.rinomina_coppia(conn, str(d.get("pos", "")).strip(), nuovo)
         if not esito.ok:
             return _json(False, esito.testo)
-        avviso = await _lista_nel_gruppo(req, conn, esito.testo)
+        avviso = await _lista_nel_gruppo(req, conn)
         simili = await anagrafica.segnala_nuovi_simili(req.app.get("bot"), conn, prima_id, "pannello", "Tornei", salta=uid)
         return _json(True, esito.testo, avviso="\n".join(x for x in (avviso, simili) if x))
 
@@ -158,7 +158,7 @@ async def h_azione(req):
         esito = L.rimuovi_coppia(conn, str(d.get("nome", "")))
         if not esito.ok:
             return _json(False, esito.testo)
-        return _json(True, esito.testo, avviso=await _lista_nel_gruppo(req, conn, esito.testo))
+        return _json(True, esito.testo, avviso=await _lista_nel_gruppo(req, conn))
 
     if az == "chiudi_torneo":
         esito = L.chiudi_torneo_attivo(conn, forza=bool(d.get("forza")))

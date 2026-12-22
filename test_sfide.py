@@ -39,6 +39,12 @@ class BotFinto:
         self.tasti.append(k.get("reply_markup"))
         return type("M", (), {"message_id": self.n})()
 
+    async def send_photo(self, chat_id, photo, caption=None, **k):
+        self.n += 1
+        self.inviati.append(("foto", chat_id, caption))
+        self.tasti.append(k.get("reply_markup"))
+        return type("M", (), {"message_id": self.n})()
+
     async def delete_message(self, chat_id, message_id):
         self.cancellati.append((chat_id, message_id))
 

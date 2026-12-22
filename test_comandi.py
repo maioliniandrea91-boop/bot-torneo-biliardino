@@ -327,7 +327,8 @@ async def scenario():
 
     # ---- iscrizioni ----
     await cmd("/iscrivi antonio e eva", uid=UTENTE, chat=GRUPPO)
-    controlla("✅ Iscritta: Antonio-Eva" in ultimi_testi()[0], "normalizzazione nome coppia")
+    controlla("1. Antonio-Eva\n\nTotale: 1/18" in ultimi_testi()[0] and "Iscritta" not in ultimi_testi()[0]
+              and any(v.get("metodo") == "send_photo" for v in REG.voci[-3:]), "foglio con sola lista; normalizzazione nome coppia")
     await cmd("/iscrivi Altro Nome", uid=UTENTE, chat=GRUPPO)
     controlla("Sei già iscritto come 'Antonio-Eva'" in ultimi_testi()[0], "una coppia per utente")
     await cmd("/iscrivi Gianni🔥Pinna", uid=UTENTE2, chat=GRUPPO)
@@ -345,7 +346,7 @@ async def scenario():
 
     # ---- rinomina / rimuovi / ritira ----
     await cmd("/rinomina 8 | lia e teo", chat=GRUPPO)
-    controlla("✏️ Lia → Lia-Teo" in ultimi_testi()[0], "/rinomina per numero")
+    controlla("8. Lia-Teo" in ultimi_testi()[0] and "→" not in ultimi_testi()[0], "/rinomina per numero")
     await cmd("/rinomina Ada-Ugo | Ada-Ugolino")
     controlla("✏️ Ada-Ugo → Ada-Ugolino" in ultimi_testi()[0], "/rinomina per nome")
     await cmd("/rinomina 99 | X-Y")
@@ -355,9 +356,9 @@ async def scenario():
     await cmd("/rinomina 1 | Antonio-Eva", uid=UTENTE)
     controlla("riservato agli admin" in ultimi_testi()[0], "/rinomina solo admin")
     await cmd("/rimuovi dino-gino", chat=GRUPPO)
-    controlla("🗑️ Rimossa: Dino-Gino" in ultimi_testi()[0], "/rimuovi")
+    controlla("Dino-Gino" not in ultimi_testi()[0] and "Totale: 7/18" in ultimi_testi()[0], "/rimuovi")
     await cmd("/ritira", uid=UTENTE2, chat=GRUPPO)
-    controlla("↩️ Ritirata: Gianni-Pinna" in ultimi_testi()[0], "/ritira")
+    controlla("Gianni-Pinna" not in ultimi_testi()[0] and "Totale: 6/18" in ultimi_testi()[0], "/ritira")
     await cmd("/ritira", uid=ADMIN)
     controlla("Hai più squadre iscritte" in ultimi_testi()[0], "/ritira admin con più coppie")
     await cmd("/ritira Nessuno-Qui", uid=ADMIN)
@@ -452,9 +453,9 @@ async def scenario():
     await cmd("/maxcoppie", chat=GRUPPO)
     controlla("Massimo coppie di «20/12 5X Volo»: 14 (iscritte 1)" in ultimi_testi()[0], "/maxcoppie senza numero")
     await cmd("/maxcoppie 4")
-    controlla("14 → 4" in ultimi_testi(3)[0] and "soglia di conferma (5)" in ultimi_testi(3)[0],
+    controlla("14 → 4" in ultimi_testi(2)[0] and "soglia di conferma (5)" in ultimi_testi(2)[0],
               "/maxcoppie sotto la soglia")
-    controlla(any(v.get("metodo") == "edit_message_text" and "Totale: 1/4" in (v.get("text") or "")
+    controlla(any(v.get("metodo") == "edit_message_media"
                   for v in REG.voci[-3:]), "/maxcoppie corregge la lista nel gruppo")
     await cmd("/maxcoppie 3")
     controlla("va da 4 a 32" in ultimi_testi()[0], "/maxcoppie fuori limite")
@@ -484,7 +485,7 @@ async def scenario():
     await cmd("/squadre", chat=GRUPPO)
     controlla("Torneo al completo." in ultimi_testi()[0], "riga conferma a torneo pieno")
     await cmd("/maxcoppie 10")
-    controlla("già iscritte 18 coppie: non tolgo nessuno" in ultimi_testi(2)[0], "/maxcoppie sotto le iscritte")
+    controlla("già iscritte 18 coppie: non tolgo nessuno" in ultimi_testi()[0], "/maxcoppie sotto le iscritte")
     await cmd("/squadre")
     controlla("Totale: 18/10" in ultimi_testi()[0], "nessuna coppia tolta")
     await cmd("/maxcoppie 20")

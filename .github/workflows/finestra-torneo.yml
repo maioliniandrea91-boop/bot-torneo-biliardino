@@ -50,3 +50,5 @@ jobs:
         run: python test_riprova.py
       - name: Test anagrafica giocatori (Mini App)
         run: python test_anagrafica.py
+      - name: Test foglio grafico della lista squadre
+        run: python test_foglio.py
